@@ -59,6 +59,9 @@ def test_native_mcp_http_auth_enforces_bearer_and_required_scope(monkeypatch):
         accepted = client.post(
             "/mcp",
             json=initialize,
-            headers={"Authorization": "Bearer valid"},
+            headers={
+                "Authorization": "Bearer valid",
+                "Accept": "application/json, text/event-stream",
+            },
         )
         assert accepted.status_code == 200
