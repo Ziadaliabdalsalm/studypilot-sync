@@ -5,14 +5,20 @@ import hmac
 import os
 import socket
 from ipaddress import ip_address
-from urllib.parse import urlparse
+from urllib.parse import urlsplit
 
 from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 from playwright.async_api import async_playwright
 
-app = FastAPI(title="StudyPilot Browser Hub", version="0.1.0")
+app = FastAPI(title="StudyPilot Browser Hub", version="0.2.0")
 RUN_LIMIT = asyncio.Semaphore(1)
+MAX_REQUESTS_PER_PAGE = 80
+MAX_TEXT_CHARS = 8000
+ALLOWED_RESOURCE_TYPES = {
+    "document", "stylesheet", "image", "media", "font", "script", "xhr", "fetch"
+}
+SAFE_METHODS = {"GET", "HEAD"}
 
 
 def allowed_hosts() -> set[str]:
@@ -20,31 +26,61 @@ def allowed_hosts() -> set[str]:
         "ALLOWED_HOSTS",
         "developement2025-studypilot-1.editor.wix.com,manage.wix.com,notion.so,www.notion.so,api.notion.com,github.com,www.github.com",
     )
-    return {host.strip().lower() for host in raw.split(",") if host.strip()}
+    return {host.strip().lower().rstrip(".") for host in raw.split(",") if host.strip()}
 
 
 def host_is_allowed(host: str) -> bool:
-    host = host.lower().rstrip(".")
-    return any(host == item or host.endswith("." + item) for item in allowed_hosts())
+    # Exact-match only: no implicit subdomain trust.
+    return host.lower().rstrip(".") in allowed_hosts()
 
 
-def validate_target(url: str) -> str:
-    parsed = urlparse(url)
-    if parsed.scheme != "https" or not parsed.hostname:
+def _validate_https_url(url: str) -> tuple[str, str]:
+    try:
+        parsed = urlsplit(url)
+        host = parsed.hostname
+        port = parsed.port
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Malformed URL.")
+    if parsed.scheme.lower() != "https" or not host:
         raise HTTPException(status_code=400, detail="Only HTTPS URLs are allowed.")
     if parsed.username or parsed.password:
         raise HTTPException(status_code=400, detail="Credentials in URLs are not allowed.")
-    host = parsed.hostname.lower().rstrip(".")
-    if not host_is_allowed(host):
-        raise HTTPException(status_code=403, detail="Hostname is not on the StudyPilot allowlist.")
+    if port not in (None, 443):
+        raise HTTPException(status_code=403, detail="Only HTTPS port 443 is allowed.")
+    host = host.encode("idna").decode("ascii").lower().rstrip(".")
     try:
-        for info in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM):
-            addr = ip_address(info[4][0])
-            if not addr.is_global:
-                raise HTTPException(status_code=403, detail="Private and local network targets are blocked.")
+        ip_address(host)
+    except ValueError:
+        pass
+    else:
+        raise HTTPException(status_code=403, detail="IP-literal targets are blocked.")
+    if not host_is_allowed(host):
+        raise HTTPException(status_code=403, detail="Hostname is not on the exact StudyPilot allowlist.")
+    return host, url
+
+
+def validate_target(url: str) -> str:
+    host, normalized_url = _validate_https_url(url)
+    try:
+        records = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
     except socket.gaierror:
         raise HTTPException(status_code=400, detail="Hostname could not be resolved.")
-    return url
+    if not records:
+        raise HTTPException(status_code=400, detail="Hostname returned no addresses.")
+    # Reject the entire answer if ANY address is non-global (mixed public/private DNS).
+    for info in records:
+        try:
+            addr = ip_address(info[4][0].split("%", 1)[0])
+        except ValueError:
+            raise HTTPException(status_code=403, detail="DNS returned an invalid address.")
+        if not addr.is_global:
+            raise HTTPException(status_code=403, detail="Private, reserved, and local network targets are blocked.")
+    return normalized_url
+
+
+async def validate_request_url(url: str) -> str:
+    # Resolve on every browser request, including redirect destinations and subresources.
+    return await asyncio.to_thread(validate_target, url)
 
 
 async def require_api_key(authorization: str | None = Header(default=None)) -> None:
@@ -76,32 +112,53 @@ async def health():
 
 @app.post("/v1/playwright/inspect", dependencies=[Depends(require_api_key)])
 async def playwright_inspect(body: InspectRequest):
-    target = validate_target(body.url)
+    target = await validate_request_url(body.url)
     async with RUN_LIMIT:
         async with async_playwright() as p:
             browser = await p.chromium.launch(headless=True)
-            context = await browser.new_context()
+            context = await browser.new_context(
+                accept_downloads=False,
+                service_workers="block",
+                java_script_enabled=True,
+            )
             page = await context.new_page()
+            request_count = 0
 
             async def guard_route(route):
-                request_url = route.request.url
-                request_host = urlparse(request_url).hostname or ""
-                if request_url.startswith(("data:", "blob:")) or host_is_allowed(request_host):
-                    await route.continue_()
-                else:
-                    await route.abort()
+                nonlocal request_count
+                request = route.request
+                request_count += 1
+                if request_count > MAX_REQUESTS_PER_PAGE:
+                    await route.abort("blockedbyclient")
+                    return
+                if request.method.upper() not in SAFE_METHODS:
+                    await route.abort("blockedbyclient")
+                    return
+                if request.resource_type not in ALLOWED_RESOURCE_TYPES:
+                    await route.abort("blockedbyclient")
+                    return
+                try:
+                    await validate_request_url(request.url)
+                except (HTTPException, ValueError):
+                    await route.abort("blockedbyclient")
+                    return
+                await route.continue_()
 
             await page.route("**/*", guard_route)
+            page.on("popup", lambda popup: asyncio.create_task(popup.close()))
             try:
-                response = await page.goto(target, wait_until="domcontentloaded", timeout=45000)
+                response = await page.goto(target, wait_until="domcontentloaded", timeout=30000)
+                # Re-check the final URL after redirects; route interception also validates each hop.
+                final_url = await validate_request_url(page.url)
                 title = await page.title()
-                text = (await page.locator("body").inner_text(timeout=10000))[:12000]
+                text = (await page.locator("body").inner_text(timeout=8000))[:MAX_TEXT_CHARS]
                 return {
                     "ok": True,
                     "http_status": response.status if response else None,
-                    "final_url": page.url,
+                    "final_url": final_url,
                     "title": title,
                     "text": text,
+                    "requests_checked": request_count,
                 }
             finally:
                 await context.close()
@@ -110,9 +167,8 @@ async def playwright_inspect(body: InspectRequest):
 
 @app.post("/v1/agent/run", dependencies=[Depends(require_api_key)])
 async def browser_use_run(body: AgentRequest):
-    # Deliberately disabled until the agent runs in a network-isolated browser
-    # with enforced navigation allowlists, bounded execution, and audited actions.
+    # Deliberately disabled until network egress is isolated and actions are audited.
     raise HTTPException(
         status_code=501,
-        detail="Browser Use adapter is scaffolded but disabled until network isolation and action auditing are implemented.",
+        detail="Browser Use adapter is disabled pending network isolation and action auditing.",
     )
