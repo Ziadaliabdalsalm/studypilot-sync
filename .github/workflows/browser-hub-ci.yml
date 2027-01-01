@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/browser-hub
+      - feature/remote-mcp
     paths:
       - "browser-hub/**"
       - ".github/workflows/browser-hub-ci.yml"
@@ -44,6 +45,9 @@ jobs:
             printf 'BROWSER_HUB_API_KEY=%s\n' "$(openssl rand -hex 32)"
             printf 'EGRESS_PROXY_USER=%s\n' "$(openssl rand -hex 12)"
             printf 'EGRESS_PROXY_PASSWORD=%s\n' "$(openssl rand -hex 32)"
+            printf 'REMOTE_MCP_BEARER_TOKEN=%s\n' "$(openssl rand -hex 32)"
+            printf 'MCP_ALLOWED_HOSTS=localhost:3001,localhost:*,127.0.0.1:3001,127.0.0.1:*\n'
+            printf 'MCP_TRANSPORT=streamable-http\n'
             printf 'ALLOWED_HOSTS=github.com,www.github.com\n'
           } > .env
 
@@ -56,10 +60,12 @@ jobs:
           set -euo pipefail
           BROWSER_ID="$(docker compose ps -q browser-hub)"
           PROXY_ID="$(docker compose ps -q egress-proxy)"
+          MCP_ID="$(docker compose ps -q remote-mcp)"
           test -n "$BROWSER_ID"
           test -n "$PROXY_ID"
+          test -n "$MCP_ID"
 
-          python - "$BROWSER_ID" "$PROXY_ID" <<'PY'
+          python - "$BROWSER_ID" "$PROXY_ID" "$MCP_ID" <<'PY'
           import json
           import subprocess
           import sys
@@ -69,8 +75,10 @@ jobs:
 
           browser = inspect(sys.argv[1])
           proxy = inspect(sys.argv[2])
+          mcp = inspect(sys.argv[3])
           browser_networks = browser["NetworkSettings"]["Networks"]
           proxy_networks = proxy["NetworkSettings"]["Networks"]
+          mcp_networks = mcp["NetworkSettings"]["Networks"]
 
           assert len(browser_networks) == 1, f"browser-hub has unexpected networks: {list(browser_networks)}"
           browser_network_name = next(iter(browser_networks))
@@ -79,12 +87,12 @@ jobs:
           assert len(proxy_networks) == 2, f"egress-proxy should have exactly two networks: {list(proxy_networks)}"
           assert browser_network_name in proxy_networks, "egress-proxy is not attached to browser_internal"
           assert any(name != browser_network_name for name in proxy_networks), "egress-proxy has no external egress network"
-          print("PASS: browser-hub is attached only to an internal network; proxy is dual-homed.")
+          assert len(mcp_networks) == 1 and browser_network_name in mcp_networks, f"remote-mcp has unexpected networks: {list(mcp_networks)}"
+          print("PASS: browser-hub and remote-mcp are internal-only; proxy is dual-homed.")
           PY
 
           docker exec "$BROWSER_ID" python - <<'PY'
           import socket
-
           targets = [("1.1.1.1", 443), ("169.254.169.254", 80)]
           for host, port in targets:
               try:
@@ -126,10 +134,26 @@ jobs:
           connect("403", f"Basic {token}", target="127.0.0.1:443")
           PY
 
-      - name: Verify service health from inside the isolated container
+      - name: Verify Browser Hub and Remote MCP health and auth
+        shell: bash
         run: |
+          set -euo pipefail
           BROWSER_ID="$(docker compose ps -q browser-hub)"
-          docker exec "$BROWSER_ID" python -c "import json, urllib.request; data=json.load(urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=5)); assert data['status'] == 'ok'; print('PASS: Browser Hub health endpoint is responding inside the isolated container.')"
+          MCP_ID="$(docker compose ps -q remote-mcp)"
+          docker exec "$BROWSER_ID" python -c "import json, urllib.request; d=json.load(urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=5)); assert d['status']=='ok'"
+          docker exec "$MCP_ID" python -c "import json, urllib.request; d=json.load(urllib.request.urlopen('http://127.0.0.1:3001/health', timeout=5)); assert d['status']=='ok'"
+          docker exec "$MCP_ID" python - <<'PY'
+          import urllib.error
+          import urllib.request
+          request = urllib.request.Request('http://127.0.0.1:3001/mcp', data=b'{}', headers={'Content-Type': 'application/json'}, method='POST')
+          try:
+              urllib.request.urlopen(request, timeout=5)
+          except urllib.error.HTTPError as error:
+              assert error.code == 401, f'Expected 401, got {error.code}'
+              print('PASS: Remote MCP rejects requests without a bearer token.')
+          else:
+              raise SystemExit('FAIL: Remote MCP accepted an unauthenticated request.')
+          PY
 
       - name: Show service logs on failure
         if: failure()
