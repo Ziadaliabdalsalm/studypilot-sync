@@ -47,8 +47,9 @@ jobs:
             printf 'BROWSER_HUB_API_KEY=%s\n' "$(openssl rand -hex 32)"
             printf 'EGRESS_PROXY_USER=%s\n' "$(openssl rand -hex 12)"
             printf 'EGRESS_PROXY_PASSWORD=%s\n' "$(openssl rand -hex 32)"
-            printf 'REMOTE_MCP_BEARER_TOKEN=%s\n' "$(openssl rand -hex 32)"
-            printf 'MCP_ALLOWED_HOSTS=localhost:3001,127.0.0.1:3001\n'
+            printf 'AUTH0_DOMAIN=ci-tenant.auth0.com\n'
+            printf 'AUTH0_AUDIENCE=https://localhost/mcp\n'
+            printf 'MCP_ALLOWED_HOSTS=localhost\n'
             printf 'MCP_TRANSPORT=streamable-http\n'
             printf 'ALLOWED_HOSTS=github.com,www.github.com\n'
           } > .env
@@ -185,25 +186,17 @@ jobs:
               raise SystemExit('FAIL: Remote MCP accepted an unauthenticated request.')
           PY
           docker exec "$MCP_ID" python - <<'PY'
-          import os
+          import json
           import urllib.request
 
-          payload = b'{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"ci-check","version":"1.0"}}}'
-          request = urllib.request.Request(
-              "http://127.0.0.1:3001/mcp",
-              data=payload,
-              headers={
-                  "Authorization": "Bearer " + os.environ["REMOTE_MCP_BEARER_TOKEN"],
-                  "Content-Type": "application/json",
-                  "Accept": "application/json, text/event-stream",
-              },
-              method="POST",
-          )
-          with urllib.request.urlopen(request, timeout=10) as response:
-              body = response.read()
-              assert response.status == 200, f"Expected 200, got {response.status}"
-              assert body, "MCP initialize response was empty"
-              print("PASS: authenticated Remote MCP initialize request succeeded.")
+          metadata_url = "http://127.0.0.1:3001/.well-known/oauth-protected-resource/mcp"
+          with urllib.request.urlopen(metadata_url, timeout=5) as response:
+              metadata = json.load(response)
+              assert response.status == 200
+              assert metadata["resource"] == "https://localhost/mcp"
+              assert "https://ci-tenant.auth0.com/" in metadata["authorization_servers"]
+              assert "browser:inspect" in metadata["scopes_supported"]
+              print("PASS: Protected Resource Metadata advertises the expected resource, issuer, and scope.")
           PY
 
       - name: Show service logs on failure
