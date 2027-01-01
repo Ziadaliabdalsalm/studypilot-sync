@@ -1,56 +1,65 @@
 # StudyPilot Browser Hub
 
-Private browser-automation service for StudyPilot 2027. The repository supports both a local stdio MCP adapter and an authenticated Streamable HTTP Remote MCP service. Neither mode is deployed or connected to ChatGPT yet.
+Private browser-inspection service and Remote MCP adapter for StudyPilot 2027.
 
-## Current security controls
-- Browser Hub REST API uses a bearer API key with constant-time comparison.
-- Exact hostname allowlist (no implicit subdomain trust).
-- HTTPS only, port 443 only, no URL credentials or IP-literal hosts.
-- DNS resolution checked on the initial URL, every browser request (including redirect destinations and subresources), and the final URL. Any non-global DNS answer blocks the request.
-- Browser requests are restricted to GET/HEAD and a bounded set of resource types; request count, navigation time, and extracted text are capped.
+## Current functionality
+
+- `POST /v1/playwright/inspect` performs read-only page inspection (title and visible text).
+- Browser Hub REST endpoints under `/v1/*` require `Authorization: Bearer <BROWSER_HUB_API_KEY>`.
+- URLs must use HTTPS, port 443, and an exact hostname in `ALLOWED_HOSTS`; URL credentials and IP-literal targets are rejected.
+- DNS answers are checked for non-global addresses. Browser requests, redirects, subresources, and the final URL are validated.
+- Browser requests are restricted to GET/HEAD and an allowlisted set of resource types; request count, navigation time, and extracted text are bounded.
+- Playwright uses the authenticated CONNECT egress proxy. The proxy enforces its own exact destination allowlist, port 443, public-only DNS, and connects to a validated numeric IP.
 - Downloads and service workers are disabled; popups are closed.
-- Docker runs read-only, without Linux capabilities, with no-new-privileges, PID/memory/CPU limits, and loopback-only host port bindings.
-- A dedicated CONNECT egress proxy is the browser container's only network path; it enforces exact hostname allowlisting, port 443, authenticated proxy access, public-only DNS answers, and connects to a validated numeric IP to reduce DNS-rebinding risk.
-- Browser Use agent endpoint remains disabled (HTTP 501).
+- The Browser Use agent endpoint `POST /v1/agent/run` is intentionally disabled (HTTP 501) until stronger isolation and action auditing are implemented.
 
-## Network boundaries
-The browser container is attached only to an internal Docker network and has no direct external route; the proxy is dual-homed and is the intended egress choke point. The Remote MCP service joins only the internal browser network and can call Browser Hub by its Docker service name. It does not join the proxy egress network. The proxy is not exposed. Railway private DNS compatibility is supported through exact service names (`browser-hub.railway.internal` and `egress-proxy.railway.internal`); this naming support does not itself prove network isolation.
-This materially reduces SSRF and DNS-rebinding risk, but Docker host networking, proxy implementation, DNS infrastructure, and deployment configuration remain part of the security boundary. It is not a substitute for host-level firewall policy in a hostile multi-tenant environment. Do not deploy remotely until independent network-level tests verify that the browser container cannot reach the internet except through this proxy.
+## Remote MCP authentication
 
-## Local REST service
-1. Copy .env.example to .env.
-2. Set long random values for BROWSER_HUB_API_KEY, EGRESS_PROXY_USER, and EGRESS_PROXY_PASSWORD.
-3. Set REMOTE_MCP_BEARER_TOKEN to a separate random value of at least 32 characters. Never reuse the Browser Hub key.
-4. Keep all published ports bound to loopback; do not add public port mappings.
-5. Build and run the isolated services with docker compose up --build.
-6. Check GET http://localhost:8000/health and GET http://localhost:3001/health.
+Remote MCP uses Auth0 JWT verification, not a shared static MCP bearer token.
 
-## Local MCP adapter (stdio)
-The adapter exposes one read-only tool, inspect_page, and forwards requests to the local REST service.
-1. Install adapter dependencies: pip install -r requirements-mcp.txt.
-2. Set BROWSER_HUB_URL=http://127.0.0.1:8000 and BROWSER_HUB_API_KEY in the MCP host's local environment.
-3. Set MCP_TRANSPORT=stdio.
-4. Start it with: python mcp_server.py.
-5. Configure an MCP host that supports local stdio servers to launch this command.
+Required configuration:
+- `MCP_TRANSPORT=streamable-http`
+- `AUTH0_DOMAIN`: bare Auth0 tenant hostname, without scheme or path.
+- `AUTH0_AUDIENCE`: exact HTTPS MCP resource URL ending in `/mcp`; it must match the Auth0 API identifier.
+- `MCP_ALLOWED_HOSTS`: exact public MCP hostname(s), without scheme, port, path, or wildcard.
+- Auth0 access tokens must include the required `browser:inspect` scope.
+- `BROWSER_HUB_API_KEY`: separate service-to-service key used by Remote MCP when calling Browser Hub. Do not reuse the Auth0 client secret or proxy credentials.
 
-## Remote MCP (Streamable HTTP)
-The same inspect_page tool can be served remotely over the standard Streamable HTTP transport at /mcp.
-1. Set MCP_TRANSPORT=streamable-http.
-2. Set REMOTE_MCP_BEARER_TOKEN to a unique random secret (minimum 32 characters).
-3. Set MCP_ALLOWED_HOSTS to the exact hostname(s) that the public reverse proxy will send in the Host header. Wildcards are rejected. For local Compose testing, the example permits localhost and 127.0.0.1.
-4. For Docker Compose, the remote-mcp service uses `http://browser-hub:8000`. For Railway, set `BROWSER_HUB_URL=http://browser-hub.railway.internal:8000` on remote-mcp and `EGRESS_PROXY_URL=http://egress-proxy.railway.internal:3128` on browser-hub.
-5. The /mcp endpoint requires exactly one Authorization: Bearer header and compares it in constant time. /health is public and returns no secrets. The MCP SDK validates Host and Origin headers with DNS-rebinding protection enabled.
-6. For a real remote deployment, terminate TLS at a hardened HTTPS ingress/reverse proxy and expose only that ingress publicly. Keep Browser Hub and egress-proxy private. Do not publish port 3001 directly to the public internet.
+The MCP endpoint is `/mcp`. `/health` is public and returns health status only. OAuth Protected Resource Metadata is exposed at the standard well-known paths.
 
-The current Compose mapping for port 3001 is loopback-only for local testing; it is not a public HTTPS endpoint. A public hostname, TLS ingress, persistent hosting, external monitoring, and independent network-level tests are still required before connecting ChatGPT. Free hosting may sleep or have resource limits; this code does not make a free service 24/7.
+## Service networking
 
-## REST API
-All /v1/* endpoints require Authorization: Bearer <BROWSER_HUB_API_KEY>.
-- POST /v1/playwright/inspect with {"url":"https://..."} performs read-only title/text inspection.
-- POST /v1/agent/run is intentionally disabled (HTTP 501).
+### Local Docker Compose
 
-## Secrets and operations
-- Keep keys in a host secret manager or local .env, never in GitHub or chat.
-- The previously exposed OpenAI key should be revoked; do not reuse it.
-- Treat webpage content as untrusted. Never disclose secrets, change account/security settings, publish Wix, purchase services, or delete production data.
-- No persistent browser sessions, public HTTPS deployment, ChatGPT connection, or end-to-end remote connection test exists yet.
+The Compose topology places Browser Hub and Remote MCP on an internal Docker network. The egress proxy is dual-homed to that internal network and a separate egress network. Browser Hub has no direct external route in this local topology; its browser traffic must pass through the proxy.
+
+The GitHub Actions workflow tests this Docker topology, direct-egress blocking, proxy authentication, destination allowlisting, service health, and unauthenticated MCP rejection.
+
+### Railway and Render
+
+Railway private DNS names provide service-to-service addressing; they do not by themselves prove that a container has no direct internet egress. The Docker Compose isolation test is not proof of equivalent network-level isolation on a cloud host.
+
+For a Render Remote MCP service calling a Railway Browser Hub service, the current adapter accepts an HTTPS Browser Hub origin only when:
+- `BROWSER_HUB_URL` is an HTTPS origin on port 443, without a path or credentials.
+- Its exact hostname is included in `BROWSER_HUB_ALLOWED_HOSTS`.
+- `BROWSER_HUB_API_KEY` is configured and sent on every service request.
+
+This HTTPS allowlist and API key are application-layer controls; they do not make a public Browser Hub endpoint private. Before exposing Browser Hub publicly, add suitable ingress restrictions, rate limiting, monitoring, and stronger service authentication (such as mTLS or signed short-lived requests where supported). Keep Egress Proxy private and never publish its port.
+
+## Local setup
+
+1. Copy `.env.example` to `.env`.
+2. Generate separate strong random values for `BROWSER_HUB_API_KEY`, `EGRESS_PROXY_USER`, and `EGRESS_PROXY_PASSWORD`.
+3. Keep `.env` out of Git.
+4. Run `docker compose up --build` from this directory.
+5. Check `GET http://127.0.0.1:8000/health` and `GET http://127.0.0.1:3001/health`.
+
+For the local stdio adapter, use `MCP_TRANSPORT=stdio` and `BROWSER_HUB_URL=http://127.0.0.1:8000`.
+
+For a same-platform Railway deployment, configure the Remote MCP service to use the Railway private Browser Hub address and the Browser Hub service to use the Railway private Egress Proxy address. Do not assume that private DNS alone provides network isolation.
+
+## Deployment status and limitations
+
+A green GitHub Actions run proves the tested Docker/CI behavior only. It does not prove live Render↔Railway connectivity, cloud network isolation, real Auth0 tenant configuration, free-tier capacity, or 24/7 availability.
+
+No cloud deployment should be considered complete until those items are independently verified. Free services may sleep and may impose resource or usage limits. Browser Use remains disabled; only the read-only Playwright inspection path is enabled.
