@@ -110,7 +110,9 @@ async def test_api_key_rejects_wrong_value(monkeypatch):
 async def test_api_key_accepts_correct_value(monkeypatch):
     monkeypatch.setenv("BROWSER_HUB_API_KEY", "correct-secret")
     assert await require_api_key("Bearer correct-secret") is None
-\n\nimport asyncio
+
+
+import asyncio
 import base64
 import socket
 
