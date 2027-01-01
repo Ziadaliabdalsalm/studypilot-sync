@@ -17,7 +17,7 @@ def _local_api_config() -> tuple[str, str]:
     parsed = urlparse(base_url)
 
     if parsed.scheme != "http" or parsed.path not in ("", "/") or parsed.query or parsed.fragment:
-        raise RuntimeError("BROWSER_HUB_URL must be a plain local HTTP origin.")
+        raise RuntimeError("BROWSER_HUB_URL must be a plain loopback HTTP origin.")
     host = (parsed.hostname or "").lower()
     is_loopback = host == "localhost"
     try:
