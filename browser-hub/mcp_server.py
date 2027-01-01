@@ -40,9 +40,10 @@ def _browser_hub_config() -> tuple[str, str]:
     except ValueError:
         pass
 
-    # In Docker, only the named Browser Hub service is accepted as a non-loopback target.
-    if not is_loopback and not (host == "browser-hub" and port == 8000):
-        raise RuntimeError("Browser Hub must be reached through loopback or the internal browser-hub:8000 service.")
+    # Accept only the exact Docker service name or Railway private DNS name.
+    allowed_internal_hosts = {"browser-hub", "browser-hub.railway.internal"}
+    if not is_loopback and not (host in allowed_internal_hosts and port == 8000):
+        raise RuntimeError("Browser Hub must use loopback or an approved private browser-hub:8000 address.")
     if not api_key:
         raise RuntimeError("BROWSER_HUB_API_KEY is required in the MCP server environment.")
     return base_url, api_key
