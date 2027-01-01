@@ -154,6 +154,27 @@ jobs:
           else:
               raise SystemExit('FAIL: Remote MCP accepted an unauthenticated request.')
           PY
+          docker exec "$MCP_ID" python - <<'PY'
+          import os
+          import urllib.request
+
+          payload = b'{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"ci-check","version":"1.0"}}}'
+          request = urllib.request.Request(
+              "http://127.0.0.1:3001/mcp",
+              data=payload,
+              headers={
+                  "Authorization": "Bearer " + os.environ["REMOTE_MCP_BEARER_TOKEN"],
+                  "Content-Type": "application/json",
+                  "Accept": "application/json, text/event-stream",
+              },
+              method="POST",
+          )
+          with urllib.request.urlopen(request, timeout=10) as response:
+              body = response.read()
+              assert response.status == 200, f"Expected 200, got {response.status}"
+              assert body, "MCP initialize response was empty"
+              print("PASS: authenticated Remote MCP initialize request succeeded.")
+          PY
 
       - name: Show service logs on failure
         if: failure()
