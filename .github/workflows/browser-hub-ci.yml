@@ -6,9 +6,11 @@ on:
       - feature/browser-hub
     paths:
       - "browser-hub/**"
+      - ".github/workflows/browser-hub-ci.yml"
   pull_request:
     paths:
       - "browser-hub/**"
+      - ".github/workflows/browser-hub-ci.yml"
 
 jobs:
   security-tests:
@@ -25,3 +27,122 @@ jobs:
         run: pip install -r requirements-dev.txt
       - name: Run security tests
         run: pytest -q
+
+  docker-network-isolation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: browser-hub
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Create ephemeral test credentials
+        run: |
+          umask 077
+          {
+            printf 'BROWSER_HUB_API_KEY=%s\\n' "$(openssl rand -hex 32)"
+            printf 'EGRESS_PROXY_USER=%s\\n' "$(openssl rand -hex 12)"
+            printf 'EGRESS_PROXY_PASSWORD=%s\\n' "$(openssl rand -hex 32)"
+            printf 'ALLOWED_HOSTS=github.com,www.github.com\\n'
+          } > .env
+
+      - name: Build and start isolated Docker services
+        run: docker compose up --build -d
+
+      - name: Verify Docker network topology and blocked direct egress
+        shell: bash
+        run: |
+          set -euo pipefail
+          BROWSER_ID="$(docker compose ps -q browser-hub)"
+          PROXY_ID="$(docker compose ps -q egress-proxy)"
+          test -n "$BROWSER_ID"
+          test -n "$PROXY_ID"
+
+          python - "$BROWSER_ID" "$PROXY_ID" <<'PY'
+          import json
+          import subprocess
+          import sys
+
+          def inspect(container_id):
+              return json.loads(subprocess.check_output(["docker", "inspect", container_id]))[0]
+
+          browser = inspect(sys.argv[1])
+          proxy = inspect(sys.argv[2])
+          browser_networks = browser["NetworkSettings"]["Networks"]
+          proxy_networks = proxy["NetworkSettings"]["Networks"]
+
+          assert len(browser_networks) == 1, f"browser-hub has unexpected networks: {list(browser_networks)}"
+          browser_network_name = next(iter(browser_networks))
+          network = json.loads(subprocess.check_output(["docker", "network", "inspect", browser_network_name]))[0]
+          assert network["Internal"] is True, "browser-hub network is not marked internal"
+          assert len(proxy_networks) == 2, f"egress-proxy should have exactly two networks: {list(proxy_networks)}"
+          assert browser_network_name in proxy_networks, "egress-proxy is not attached to browser_internal"
+          assert any(name != browser_network_name for name in proxy_networks), "egress-proxy has no external egress network"
+          print("PASS: browser-hub is attached only to an internal network; proxy is dual-homed.")
+          PY
+
+          docker exec "$BROWSER_ID" python - <<'PY'
+          import socket
+
+          targets = [("1.1.1.1", 443), ("169.254.169.254", 80)]
+          for host, port in targets:
+              try:
+                  connection = socket.create_connection((host, port), timeout=2)
+              except OSError:
+                  print(f"PASS: direct connection blocked: {host}:{port}")
+              else:
+                  connection.close()
+                  raise SystemExit(f"FAIL: direct connection unexpectedly succeeded: {host}:{port}")
+          PY
+
+      - name: Verify proxy authentication and destination allowlist
+        shell: bash
+        run: |
+          set -euo pipefail
+          BROWSER_ID="$(docker compose ps -q browser-hub)"
+          docker exec "$BROWSER_ID" python - <<'PY'
+          import base64
+          import os
+          import socket
+
+          def connect(status_expected, authorization=None, target="github.com:443"):
+              sock = socket.create_connection(("egress-proxy", 3128), timeout=3)
+              headers = [f"CONNECT {target} HTTP/1.1", f"Host: {target}"]
+              if authorization:
+                  headers.append(f"Proxy-Authorization: {authorization}")
+              sock.sendall(("\\r\\n".join(headers) + "\\r\\n\\r\\n").encode())
+              response = sock.recv(4096).split(b"\\r\\n", 1)[0]
+              sock.close()
+              expected = f"HTTP/1.1 {status_expected}".encode()
+              assert response.startswith(expected), f"Expected {expected!r}, got {response!r}"
+              print(f"PASS: proxy returned {status_expected} for {target}")
+
+          connect("407")
+          token = base64.b64encode(
+              f"{os.environ['EGRESS_PROXY_USER']}:{os.environ['EGRESS_PROXY_PASSWORD']}".encode()
+          ).decode()
+          connect("403", f"Basic {token}", target="example.com:443")
+          connect("403", f"Basic {token}", target="127.0.0.1:443")
+          PY
+
+      - name: Verify service health
+        run: |
+          for attempt in $(seq 1 20); do
+            if curl --fail --silent http://127.0.0.1:8000/health; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker compose logs
+          exit 1
+
+      - name: Show service logs on failure
+        if: failure()
+        run: docker compose logs
+
+      - name: Tear down test environment
+        if: always()
+        run: |
+          docker compose down --volumes --remove-orphans
+          rm -f .env
