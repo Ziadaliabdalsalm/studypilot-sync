@@ -146,10 +146,18 @@ jobs:
             exit 1
           fi
           docker inspect "$MCP_ID" --format 'status={{.State.Status}} exit={{.State.ExitCode}} error={{.State.Error}}'
-          if ! docker exec "$MCP_ID" python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3001/health', timeout=2)"; then
-            docker logs "$MCP_ID" || true
-            exit 1
-          fi
+          # Python imports the MCP SDK on startup; allow it time to initialize before probing.
+          for attempt in $(seq 1 30); do
+            if docker exec "$MCP_ID" python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3001/health', timeout=2)" >/dev/null 2>&1; then
+              echo "PASS: Remote MCP health endpoint is ready (attempt $attempt)."
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "Remote MCP did not become healthy within 30 seconds."
+          docker inspect "$MCP_ID" --format '{{json .State}}'
+          docker logs "$MCP_ID" || true
+          exit 1
 
       - name: Verify Browser Hub and Remote MCP health and auth
         shell: bash
