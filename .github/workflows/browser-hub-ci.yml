@@ -41,10 +41,10 @@ jobs:
         run: |
           umask 077
           {
-            printf 'BROWSER_HUB_API_KEY=%s\\n' "$(openssl rand -hex 32)"
-            printf 'EGRESS_PROXY_USER=%s\\n' "$(openssl rand -hex 12)"
-            printf 'EGRESS_PROXY_PASSWORD=%s\\n' "$(openssl rand -hex 32)"
-            printf 'ALLOWED_HOSTS=github.com,www.github.com\\n'
+            printf 'BROWSER_HUB_API_KEY=%s\n' "$(openssl rand -hex 32)"
+            printf 'EGRESS_PROXY_USER=%s\n' "$(openssl rand -hex 12)"
+            printf 'EGRESS_PROXY_PASSWORD=%s\n' "$(openssl rand -hex 32)"
+            printf 'ALLOWED_HOSTS=github.com,www.github.com\n'
           } > .env
 
       - name: Build and start isolated Docker services
@@ -111,8 +111,8 @@ jobs:
               headers = [f"CONNECT {target} HTTP/1.1", f"Host: {target}"]
               if authorization:
                   headers.append(f"Proxy-Authorization: {authorization}")
-              sock.sendall(("\\r\\n".join(headers) + "\\r\\n\\r\\n").encode())
-              response = sock.recv(4096).split(b"\\r\\n", 1)[0]
+              sock.sendall(("\r\n".join(headers) + "\r\n\r\n").encode())
+              response = sock.recv(4096).split(b"\r\n", 1)[0]
               sock.close()
               expected = f"HTTP/1.1 {status_expected}".encode()
               assert response.startswith(expected), f"Expected {expected!r}, got {response!r}"
