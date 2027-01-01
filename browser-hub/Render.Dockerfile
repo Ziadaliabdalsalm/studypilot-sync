@@ -8,7 +8,9 @@ ENV PYTHONUNBUFFERED=1 \
 COPY requirements.txt requirements-mcp.txt ./
 RUN pip install --no-cache-dir -r requirements.txt -r requirements-mcp.txt
 
-COPY . .
+COPY --chown=pwuser:pwuser . .
+RUN chown -R pwuser:pwuser /app
+USER pwuser
 EXPOSE 10000
 
 CMD ["python", "start_render.py"]
