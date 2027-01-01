@@ -1,0 +1,25 @@
+name: Browser Hub CI
+
+on:
+  push:
+    paths:
+      - "browser-hub/**"
+  pull_request:
+    paths:
+      - "browser-hub/**"
+
+jobs:
+  security-tests:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: browser-hub
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install test dependencies
+        run: pip install -r requirements-dev.txt
+      - name: Run security tests
+        run: pytest -q
