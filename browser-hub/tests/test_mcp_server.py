@@ -18,6 +18,11 @@ def test_remote_mcp_can_reach_only_named_internal_browser_hub(monkeypatch):
     monkeypatch.setenv("BROWSER_HUB_API_KEY", "local-test-secret")
     assert _browser_hub_config() == ("http://browser-hub:8000", "local-test-secret")
 
+def test_remote_mcp_accepts_exact_railway_private_browser_hub(monkeypatch):
+    monkeypatch.setenv("BROWSER_HUB_URL", "http://browser-hub.railway.internal:8000")
+    monkeypatch.setenv("BROWSER_HUB_API_KEY", "local-test-secret")
+    assert _browser_hub_config() == ("http://browser-hub.railway.internal:8000", "local-test-secret")
+
 
 @pytest.mark.parametrize("url", [
     "https://example.com",
