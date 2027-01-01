@@ -1,3 +1,5 @@
-mcp>=2.3,<3
+# Auth0's MCP adapter documents compatibility with MCP Python SDK 2.3.
+auth0-ai-mcp[mcp]==1.0.0b0
+mcp==2.3.0
 httpx>=0.28,<1
 uvicorn[standard]>=0.30,<1
