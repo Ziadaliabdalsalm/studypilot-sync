@@ -126,16 +126,10 @@ jobs:
           connect("403", f"Basic {token}", target="127.0.0.1:443")
           PY
 
-      - name: Verify service health
+      - name: Verify service health from inside the isolated container
         run: |
-          for attempt in $(seq 1 20); do
-            if curl --fail --silent http://127.0.0.1:8000/health; then
-              exit 0
-            fi
-            sleep 2
-          done
-          docker compose logs
-          exit 1
+          BROWSER_ID="$(docker compose ps -q browser-hub)"
+          docker exec "$BROWSER_ID" python -c "import json, urllib.request; data=json.load(urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=5)); assert data['status'] == 'ok'; print('PASS: Browser Hub health endpoint is responding inside the isolated container.')"
 
       - name: Show service logs on failure
         if: failure()
