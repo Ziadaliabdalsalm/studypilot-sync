@@ -7,7 +7,7 @@ import socket
 import sys
 import urllib.error
 import urllib.request
-from collections.abc import Awaitable
+from collections.abc import Callable
 
 
 STARTUP_TIMEOUT_SECONDS = 45
@@ -30,13 +30,13 @@ def _tcp_ready(host: str, port: int) -> bool:
         return False
 
 
-async def wait_until(check: Awaitable[bool] | object, description: str, processes: list[asyncio.subprocess.Process]) -> None:
+async def wait_until(check: Callable[[], bool], description: str, processes: list[asyncio.subprocess.Process]) -> None:
     deadline = asyncio.get_running_loop().time() + STARTUP_TIMEOUT_SECONDS
     while asyncio.get_running_loop().time() < deadline:
         for process in processes:
             if process.returncode is not None:
                 raise RuntimeError(f"A required StudyPilot process exited during startup (code {process.returncode}).")
-        if await asyncio.to_thread(check):  # type: ignore[arg-type]
+        if await asyncio.to_thread(check):
             return
         await asyncio.sleep(POLL_INTERVAL_SECONDS)
     raise RuntimeError(f"Timed out waiting for {description}.")
