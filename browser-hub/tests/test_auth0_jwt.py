@@ -110,7 +110,7 @@ async def test_auth0_verifier_rejects_non_rs256_algorithm():
     verifier = StaticJWKSVerifier([jwk])
     token = jwt.encode(
         {"sub": "user"},
-        "not-a-valid-rsa-key",
+        "a" * 32,
         algorithm="HS256",
         headers={"kid": "key-1"},
     )
