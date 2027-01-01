@@ -11,7 +11,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 from playwright.async_api import async_playwright
 
-app = FastAPI(title="StudyPilot Browser Hub", version="0.2.0")
+app = FastAPI(title="StudyPilot Browser Hub", version="0.3.0")
 RUN_LIMIT = asyncio.Semaphore(1)
 MAX_REQUESTS_PER_PAGE = 80
 MAX_TEXT_CHARS = 8000
@@ -33,8 +33,11 @@ def host_is_allowed(host: str) -> bool:
     # Exact-match only: no implicit subdomain trust.
     return host.lower().rstrip(".") in allowed_hosts()
 
+
 def egress_proxy_url() -> str:
-    """Accept only the named local or Railway-private proxy service."""
+    """Accept only the loopback proxy used by the single-container Render profile,
+    or the exact private service names used by the existing multi-container profile.
+    """
     raw = os.getenv("EGRESS_PROXY_URL", "http://egress-proxy:3128").rstrip("/")
     try:
         parsed = urlsplit(raw)
@@ -42,6 +45,14 @@ def egress_proxy_url() -> str:
         port = parsed.port or 80
     except ValueError as exc:
         raise HTTPException(status_code=503, detail="Egress proxy URL is invalid.") from exc
+
+    allowed_proxy_hosts = {
+        "egress-proxy",
+        "egress-proxy.railway.internal",
+        "127.0.0.1",
+        "::1",
+        "localhost",
+    }
     if (
         parsed.scheme != "http"
         or parsed.path not in ("", "/")
@@ -50,9 +61,12 @@ def egress_proxy_url() -> str:
         or parsed.username
         or parsed.password
         or port != 3128
-        or host not in {"egress-proxy", "egress-proxy.railway.internal"}
+        or host not in allowed_proxy_hosts
     ):
-        raise HTTPException(status_code=503, detail="Egress proxy must use the approved private service address.")
+        raise HTTPException(
+            status_code=503,
+            detail="Egress proxy must use an approved local or private service address.",
+        )
     return raw
 
 
@@ -127,7 +141,9 @@ async def health():
     return {
         "status": "ok",
         "playwright_inspection": True,
-        "browser_use_agent": "disabled_pending_isolation",
+        # Browser Use 1.x runs model-generated Python in a persistent REPL.
+        # It stays disabled until a separately hardened sandbox is available.
+        "browser_use_agent": "disabled_pending_sandbox",
         "persistent_browser_profiles": False,
     }
 
@@ -181,7 +197,6 @@ async def playwright_inspect(body: InspectRequest):
             page.on("popup", lambda popup: asyncio.create_task(popup.close()))
             try:
                 response = await page.goto(target, wait_until="domcontentloaded", timeout=30000)
-                # Re-check the final URL after redirects; route interception also validates each hop.
                 final_url = await validate_request_url(page.url)
                 title = await page.title()
                 text = (await page.locator("body").inner_text(timeout=8000))[:MAX_TEXT_CHARS]
@@ -200,8 +215,10 @@ async def playwright_inspect(body: InspectRequest):
 
 @app.post("/v1/agent/run", dependencies=[Depends(require_api_key)])
 async def browser_use_run(body: AgentRequest):
-    # Deliberately disabled until network egress is isolated and actions are audited.
+    # Browser Use 1.x can execute model-generated Python in a persistent REPL.
+    # Do not expose this endpoint until that runtime has an OS-level sandbox,
+    # restricted filesystem, secret isolation, and independently tested egress.
     raise HTTPException(
         status_code=501,
-        detail="Browser Use adapter is disabled pending network isolation and action auditing.",
+        detail="Browser Use is not enabled: a hardened execution sandbox is required.",
     )
