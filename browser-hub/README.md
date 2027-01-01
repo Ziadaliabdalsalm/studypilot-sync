@@ -14,7 +14,7 @@ Private browser-automation service for StudyPilot 2027. The repository supports 
 - Browser Use agent endpoint remains disabled (HTTP 501).
 
 ## Network boundaries
-The browser container is attached only to an internal Docker network and has no direct external route; the proxy is dual-homed and is the intended egress choke point. The Remote MCP service joins only the internal browser network and can call Browser Hub by its Docker service name. It does not join the proxy egress network. The proxy is not exposed.
+The browser container is attached only to an internal Docker network and has no direct external route; the proxy is dual-homed and is the intended egress choke point. The Remote MCP service joins only the internal browser network and can call Browser Hub by its Docker service name. It does not join the proxy egress network. The proxy is not exposed. Railway private DNS compatibility is supported through exact service names (`browser-hub.railway.internal` and `egress-proxy.railway.internal`); this naming support does not itself prove network isolation.
 This materially reduces SSRF and DNS-rebinding risk, but Docker host networking, proxy implementation, DNS infrastructure, and deployment configuration remain part of the security boundary. It is not a substitute for host-level firewall policy in a hostile multi-tenant environment. Do not deploy remotely until independent network-level tests verify that the browser container cannot reach the internet except through this proxy.
 
 ## Local REST service
@@ -38,7 +38,7 @@ The same inspect_page tool can be served remotely over the standard Streamable H
 1. Set MCP_TRANSPORT=streamable-http.
 2. Set REMOTE_MCP_BEARER_TOKEN to a unique random secret (minimum 32 characters).
 3. Set MCP_ALLOWED_HOSTS to the exact hostname(s) that the public reverse proxy will send in the Host header. Wildcards are rejected. For local Compose testing, the example permits localhost and 127.0.0.1.
-4. Run the remote-mcp service inside the Docker Compose network. Its only Browser Hub destination is http://browser-hub:8000.
+4. For Docker Compose, the remote-mcp service uses `http://browser-hub:8000`. For Railway, set `BROWSER_HUB_URL=http://browser-hub.railway.internal:8000` on remote-mcp and `EGRESS_PROXY_URL=http://egress-proxy.railway.internal:3128` on browser-hub.
 5. The /mcp endpoint requires exactly one Authorization: Bearer header and compares it in constant time. /health is public and returns no secrets. The MCP SDK validates Host and Origin headers with DNS-rebinding protection enabled.
 6. For a real remote deployment, terminate TLS at a hardened HTTPS ingress/reverse proxy and expose only that ingress publicly. Keep Browser Hub and egress-proxy private. Do not publish port 3001 directly to the public internet.
 
