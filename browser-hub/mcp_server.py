@@ -107,7 +107,9 @@ def _auth0_config() -> tuple[str, str, list[str]]:
         )
 
     # The MCP SDK requires the hostname both with and without an explicit port.
-    transport_hosts = sorted({host for item in allowed_hosts for host in (item, f"{item}:*")})
+    # Only the hostname bound to this MCP resource is accepted; do not widen
+    # the Host allowlist to unrelated names from the environment.
+    transport_hosts = [public_host, f"{public_host}:*"]
     return domain, audience, transport_hosts
 
 
