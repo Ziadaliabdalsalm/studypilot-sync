@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import hmac
 import json
 import os
 from ipaddress import ip_address
@@ -8,12 +7,20 @@ from urllib.parse import urlparse
 
 import httpx
 import uvicorn
+from auth0_ai_mcp import create_mcp_client, with_required_scopes
+from auth0_ai_mcp.middleware import Auth0AsgiMiddleware
 from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 
 mcp = MCPServer("StudyPilot Browser Hub", version="0.2.0")
 TIMEOUT_SECONDS = 60
 DEFAULT_BROWSER_HUB_URL = "http://127.0.0.1:8000"
+MCP_TRANSPORT = os.getenv("MCP_TRANSPORT", "stdio").strip().lower()
+REQUIRED_SCOPES = ["browser:inspect"]
+RESOURCE_METADATA_PATHS = {
+    "/.well-known/oauth-protected-resource",
+    "/.well-known/oauth-protected-resource/mcp",
+}
 
 
 def _browser_hub_config() -> tuple[str, str]:
@@ -40,16 +47,79 @@ def _browser_hub_config() -> tuple[str, str]:
     except ValueError:
         pass
 
-    # Accept only the exact Docker service name or Railway private DNS name.
     allowed_internal_hosts = {"browser-hub", "browser-hub.railway.internal"}
     if not is_loopback and not (host in allowed_internal_hosts and port == 8000):
-        raise RuntimeError("Browser Hub must use loopback or an approved private browser-hub:8000 address.")
+        raise RuntimeError(
+            "Browser Hub must use loopback or an approved private browser-hub:8000 address."
+        )
     if not api_key:
         raise RuntimeError("BROWSER_HUB_API_KEY is required in the MCP server environment.")
+
     return base_url, api_key
 
 
+def _parse_allowed_hosts(raw: str | None) -> list[str]:
+    hosts = [item.strip().lower() for item in (raw or "").split(",") if item.strip()]
+    if not hosts:
+        raise RuntimeError(
+            "MCP_ALLOWED_HOSTS must contain the exact public MCP hostname before remote mode can start."
+        )
+    if any("*" in host or "/" in host or ":" in host for host in hosts):
+        raise RuntimeError("MCP_ALLOWED_HOSTS must contain hostnames only; wildcards are not accepted.")
+    return hosts
+
+
+def _auth0_config() -> tuple[str, str, list[str]]:
+    """Validate Auth0's issuer domain, API audience, and the public Host allowlist."""
+    domain = os.getenv("AUTH0_DOMAIN", "").strip().lower()
+    audience = os.getenv("AUTH0_AUDIENCE", "").strip()
+
+    if (
+        not domain
+        or "://" in domain
+        or "/" in domain
+        or "@" in domain
+        or ":" in domain
+        or any(char.isspace() for char in domain)
+    ):
+        raise RuntimeError("AUTH0_DOMAIN must be a bare Auth0 hostname without scheme or path.")
+
+    parsed = urlparse(audience)
+    if (
+        parsed.scheme != "https"
+        or not parsed.hostname
+        or parsed.path != "/mcp"
+        or parsed.query
+        or parsed.fragment
+        or parsed.username
+        or parsed.password
+        or parsed.port is not None
+    ):
+        raise RuntimeError(
+            "AUTH0_AUDIENCE must exactly match the public HTTPS MCP resource URL ending in /mcp."
+        )
+
+    allowed_hosts = _parse_allowed_hosts(os.getenv("MCP_ALLOWED_HOSTS"))
+    public_host = parsed.hostname.lower()
+    if public_host not in allowed_hosts:
+        raise RuntimeError(
+            "The hostname in AUTH0_AUDIENCE must also appear in MCP_ALLOWED_HOSTS."
+        )
+
+    # The MCP SDK requires the hostname both with and without an explicit port.
+    transport_hosts = sorted({host for item in allowed_hosts for host in (item, f"{item}:*")})
+    return domain, audience, transport_hosts
+
+
+def _scope_guard(scope: str):
+    """Require an Auth0 permission in remote mode; leave local stdio usable."""
+    if MCP_TRANSPORT == "streamable-http":
+        return with_required_scopes(scope)
+    return lambda function: function
+
+
 @mcp.tool()
+@_scope_guard("browser:inspect")
 async def inspect_page(url: str) -> dict:
     """Read the title and visible text of an allowlisted HTTPS page. This tool is read-only."""
     base_url, api_key = _browser_hub_config()
@@ -63,74 +133,56 @@ async def inspect_page(url: str) -> dict:
         return response.json()
 
 
-def _parse_allowed_hosts(raw: str | None) -> list[str]:
-    hosts = [item.strip().lower() for item in (raw or "").split(",") if item.strip()]
-    if not hosts:
-        raise RuntimeError("MCP_ALLOWED_HOSTS must list the exact public hostname before remote mode can start.")
-    if any("*" in host for host in hosts):
-        raise RuntimeError("MCP_ALLOWED_HOSTS does not support wildcard hostnames.")
-    return hosts
-
-
-def _has_valid_bearer(headers: list[tuple[bytes, bytes]], expected: str) -> bool:
-    authorization_values = [
-        value.decode("latin-1").strip()
-        for name, value in headers
-        if name.lower() == b"authorization"
-    ]
-    if len(authorization_values) != 1:
-        return False
-    supplied = authorization_values[0]
-    if not supplied.startswith("Bearer "):
-        return False
-    return hmac.compare_digest(supplied[7:].strip(), expected)
-
-
 class RemoteMCPGateway:
-    """Small ASGI gate: health is public; every MCP HTTP request needs one bearer token."""
+    """Expose only health, OAuth metadata, and the protected MCP endpoint."""
 
-    def __init__(self, inner_app, bearer_token: str):
-        self.inner_app = inner_app
-        self.bearer_token = bearer_token
+    def __init__(self, secured_app):
+        self.secured_app = secured_app
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
-            await self.inner_app(scope, receive, send)
+            await self.secured_app(scope, receive, send)
             return
 
         path = scope.get("path", "")
-        if path == "/health" and scope.get("method") == "GET":
-            body = json.dumps({"status": "ok", "service": "studypilot-remote-mcp"}).encode()
+        method = scope.get("method", "")
+
+        if path == "/health" and method == "GET":
+            body = json.dumps(
+                {"status": "ok", "service": "studypilot-remote-mcp"}
+            ).encode()
             await send({
                 "type": "http.response.start",
                 "status": 200,
-                "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode())],
-            })
-            await send({"type": "http.response.body", "body": body})
-            return
-
-        if path == "/mcp" and not _has_valid_bearer(scope.get("headers", []), self.bearer_token):
-            body = b'{"error":"Unauthorized"}'
-            await send({
-                "type": "http.response.start",
-                "status": 401,
                 "headers": [
                     (b"content-type", b"application/json"),
                     (b"content-length", str(len(body)).encode()),
-                    (b"www-authenticate", b"Bearer"),
+                    (b"cache-control", b"no-store"),
                 ],
             })
             await send({"type": "http.response.body", "body": body})
             return
 
-        await self.inner_app(scope, receive, send)
+        if path == "/mcp" or path in RESOURCE_METADATA_PATHS:
+            await self.secured_app(scope, receive, send)
+            return
+
+        body = b'{"error":"Not Found"}'
+        await send({
+            "type": "http.response.start",
+            "status": 404,
+            "headers": [
+                (b"content-type", b"application/json"),
+                (b"content-length", str(len(body)).encode()),
+                (b"cache-control", b"no-store"),
+            ],
+        })
+        await send({"type": "http.response.body", "body": body})
 
 
 def build_remote_app():
-    token = os.getenv("REMOTE_MCP_BEARER_TOKEN", "")
-    if len(token) < 32:
-        raise RuntimeError("REMOTE_MCP_BEARER_TOKEN must contain at least 32 characters.")
-    allowed_hosts = _parse_allowed_hosts(os.getenv("MCP_ALLOWED_HOSTS"))
+    domain, audience, allowed_hosts = _auth0_config()
+
     security = TransportSecuritySettings(
         enable_dns_rebinding_protection=True,
         allowed_hosts=allowed_hosts,
@@ -138,18 +190,24 @@ def build_remote_app():
         validate_host=True,
         validate_origin=True,
     )
-    inner_app = mcp.streamable_http_app(
+    auth0_client = create_mcp_client(domain=domain, audience=audience)
+    mcp_app = mcp.streamable_http_app(
         transport_security=security,
         stateless_http=True,
     )
-    return RemoteMCPGateway(inner_app, token)
+    secured_app = Auth0AsgiMiddleware(
+        mcp_app,
+        mcp_client=auth0_client,
+        scopes_supported=REQUIRED_SCOPES,
+        resource_name="StudyPilot Remote MCP",
+    )
+    return RemoteMCPGateway(secured_app)
 
 
 if __name__ == "__main__":
-    transport = os.getenv("MCP_TRANSPORT", "stdio").strip().lower()
-    if transport == "stdio":
+    if MCP_TRANSPORT == "stdio":
         mcp.run(transport="stdio")
-    elif transport == "streamable-http":
+    elif MCP_TRANSPORT == "streamable-http":
         _browser_hub_config()
         app = build_remote_app()
         uvicorn.run(
