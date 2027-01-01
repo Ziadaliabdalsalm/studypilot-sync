@@ -1,2 +1,5 @@
-mcp>=2.3,<3
+# Native MCP resource-server authorization with stable JWT verification.
+mcp==2.3.0
+PyJWT[crypto]==2.15.1
 httpx>=0.28,<1
+uvicorn[standard]>=0.30,<1
