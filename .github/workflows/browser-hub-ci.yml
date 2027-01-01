@@ -134,6 +134,23 @@ jobs:
           connect("403", f"Basic {token}", target="127.0.0.1:443")
           PY
 
+      - name: Diagnose Remote MCP container before protocol checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker compose ps -a
+          MCP_ID="$(docker compose ps -aq remote-mcp)"
+          if [ -z "$MCP_ID" ]; then
+            echo "Remote MCP container was not created"
+            docker compose config
+            exit 1
+          fi
+          docker inspect "$MCP_ID" --format 'status={{.State.Status}} exit={{.State.ExitCode}} error={{.State.Error}}'
+          if ! docker exec "$MCP_ID" python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3001/health', timeout=2)"; then
+            docker logs "$MCP_ID" || true
+            exit 1
+          fi
+
       - name: Verify Browser Hub and Remote MCP health and auth
         shell: bash
         run: |
