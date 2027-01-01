@@ -44,6 +44,36 @@ services:
     networks:
       - browser_internal
 
+  remote-mcp:
+    build:
+      context: .
+      dockerfile: MCP.Dockerfile
+    env_file:
+      - .env
+    environment:
+      BROWSER_HUB_URL: http://browser-hub:8000
+      MCP_TRANSPORT: streamable-http
+      MCP_HOST: 0.0.0.0
+      MCP_PORT: 3001
+    depends_on:
+      - browser-hub
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    mem_limit: 256m
+    cpus: 0.5
+    ports:
+      - "127.0.0.1:3001:3001"
+    networks:
+      - browser_internal
+
 networks:
   browser_internal:
     internal: true
