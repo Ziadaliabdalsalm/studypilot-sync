@@ -5,9 +5,9 @@ from ipaddress import ip_address
 from urllib.parse import urlparse
 
 import httpx
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 
-mcp = FastMCP("StudyPilot Browser Hub")
+mcp = MCPServer("StudyPilot Browser Hub", version="0.1.0")
 TIMEOUT_SECONDS = 60
 
 
