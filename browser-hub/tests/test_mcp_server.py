@@ -95,3 +95,41 @@ def test_auth0_config_rejects_invalid_or_mismatched_values(
     monkeypatch.setenv("MCP_ALLOWED_HOSTS", hosts)
     with pytest.raises(RuntimeError):
         _auth0_config()
+
+def test_remote_mcp_accepts_exact_allowlisted_https_browser_hub(monkeypatch):
+    monkeypatch.setenv("BROWSER_HUB_URL", "https://browser-hub-production.up.railway.app")
+    monkeypatch.setenv("BROWSER_HUB_ALLOWED_HOSTS", "browser-hub-production.up.railway.app")
+    monkeypatch.setenv("BROWSER_HUB_API_KEY", "service-test-secret")
+    assert _browser_hub_config() == (
+        "https://browser-hub-production.up.railway.app",
+        "service-test-secret",
+    )
+
+
+@pytest.mark.parametrize(
+    ("url", "allowed_hosts"),
+    [
+        ("https://browser-hub-production.up.railway.app", ""),
+        ("https://unlisted.up.railway.app", "browser-hub-production.up.railway.app"),
+        ("https://browser-hub-production.up.railway.app:8443", "browser-hub-production.up.railway.app"),
+        ("https://browser-hub-production.up.railway.app/api", "browser-hub-production.up.railway.app"),
+        ("http://browser-hub-production.up.railway.app:8000", "browser-hub-production.up.railway.app"),
+    ],
+)
+def test_remote_mcp_rejects_untrusted_or_insecure_public_browser_hub(
+    monkeypatch, url, allowed_hosts
+):
+    monkeypatch.setenv("BROWSER_HUB_URL", url)
+    monkeypatch.setenv("BROWSER_HUB_ALLOWED_HOSTS", allowed_hosts)
+    monkeypatch.setenv("BROWSER_HUB_API_KEY", "service-test-secret")
+    with pytest.raises(RuntimeError):
+        _browser_hub_config()
+
+
+def test_browser_hub_https_allowlist_rejects_wildcards_and_ip_literals(monkeypatch):
+    monkeypatch.setenv("BROWSER_HUB_URL", "https://browser-hub-production.up.railway.app")
+    monkeypatch.setenv("BROWSER_HUB_API_KEY", "service-test-secret")
+    for allowed_hosts in ("*.up.railway.app", "203.0.113.10"):
+        monkeypatch.setenv("BROWSER_HUB_ALLOWED_HOSTS", allowed_hosts)
+        with pytest.raises(RuntimeError):
+            _browser_hub_config()
