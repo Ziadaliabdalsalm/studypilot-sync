@@ -46,7 +46,7 @@ jobs:
             printf 'EGRESS_PROXY_USER=%s\n' "$(openssl rand -hex 12)"
             printf 'EGRESS_PROXY_PASSWORD=%s\n' "$(openssl rand -hex 32)"
             printf 'REMOTE_MCP_BEARER_TOKEN=%s\n' "$(openssl rand -hex 32)"
-            printf 'MCP_ALLOWED_HOSTS=localhost:3001,localhost:*,127.0.0.1:3001,127.0.0.1:*\n'
+            printf 'MCP_ALLOWED_HOSTS=localhost:3001,127.0.0.1:3001\\n'
             printf 'MCP_TRANSPORT=streamable-http\n'
             printf 'ALLOWED_HOSTS=github.com,www.github.com\n'
           } > .env
