@@ -52,7 +52,7 @@ def test_mcp_adapter_requires_key(monkeypatch):
 
 
 def test_remote_mcp_requires_exact_host_allowlist():
-    with pytest.raises(RuntimeError, match="exact public hostname"):
+    with pytest.raises(RuntimeError, match="MCP_ALLOWED_HOSTS"):
         _parse_allowed_hosts("")
     with pytest.raises(RuntimeError, match="wildcard"):
         _parse_allowed_hosts("*.example.com")
