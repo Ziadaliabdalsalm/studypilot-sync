@@ -115,7 +115,7 @@ async def playwright_inspect(body: InspectRequest):
     target = await validate_request_url(body.url)
     async with RUN_LIMIT:
         async with async_playwright() as p:
-            browser = await p.chromium.launch(headless=True)
+            proxy_user = os.getenv("EGRESS_PROXY_USER", "")\n            proxy_password = os.getenv("EGRESS_PROXY_PASSWORD", "")\n            if not proxy_user or not proxy_password:\n                raise HTTPException(status_code=503, detail="Egress proxy credentials are not configured.")\n            browser = await p.chromium.launch(\n                headless=True,\n                proxy={\n                    "server": "http://egress-proxy:3128",\n                    "username": proxy_user,\n                    "password": proxy_password,\n                },\n            )
             context = await browser.new_context(
                 accept_downloads=False,
                 service_workers="block",
