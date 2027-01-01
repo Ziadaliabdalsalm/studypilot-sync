@@ -24,35 +24,54 @@ RESOURCE_METADATA_PATHS = {
 }
 
 
+def _parse_browser_hub_allowed_hosts(raw: str | None) -> set[str]:
+    hosts = {item.strip().lower().rstrip(".") for item in (raw or "").split(",") if item.strip()}
+    if any("*" in host or "/" in host or ":" in host or any(c.isspace() for c in host) for host in hosts):
+        raise RuntimeError("BROWSER_HUB_ALLOWED_HOSTS must contain exact hostnames only; wildcards are not accepted.")
+    for host in hosts:
+        try:
+            ip_address(host)
+        except ValueError:
+            continue
+        raise RuntimeError("BROWSER_HUB_ALLOWED_HOSTS must contain DNS hostnames, not IP literals.")
+    return hosts
+
+
 def _browser_hub_config() -> tuple[str, str]:
-    """Allow loopback in local mode or the exact Docker service name in remote mode."""
+    """Allow loopback/private HTTP locally, or exact allowlisted HTTPS for cross-platform calls."""
     base_url = os.getenv("BROWSER_HUB_URL", DEFAULT_BROWSER_HUB_URL).rstrip("/")
     api_key = os.getenv("BROWSER_HUB_API_KEY", "")
     parsed = urlparse(base_url)
 
     if (
-        parsed.scheme != "http"
+        parsed.scheme not in {"http", "https"}
         or parsed.path not in ("", "/")
         or parsed.query
         or parsed.fragment
         or parsed.username
         or parsed.password
+        or not parsed.hostname
     ):
-        raise RuntimeError("BROWSER_HUB_URL must be an internal plain-HTTP origin.")
+        raise RuntimeError("BROWSER_HUB_URL must be a valid HTTP(S) origin without credentials or paths.")
 
-    host = (parsed.hostname or "").lower()
-    port = parsed.port or 80
-    is_loopback = host == "localhost"
-    try:
-        is_loopback = is_loopback or ip_address(host).is_loopback
-    except ValueError:
-        pass
+    host = parsed.hostname.encode("idna").decode("ascii").lower().rstrip(".")
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
 
-    allowed_internal_hosts = {"browser-hub", "browser-hub.railway.internal"}
-    if not is_loopback and not (host in allowed_internal_hosts and port == 8000):
-        raise RuntimeError(
-            "Browser Hub must use loopback or an approved private browser-hub:8000 address."
-        )
+    if parsed.scheme == "https":
+        allowed_hosts = _parse_browser_hub_allowed_hosts(os.getenv("BROWSER_HUB_ALLOWED_HOSTS"))
+        if port != 443 or host not in allowed_hosts:
+            raise RuntimeError("HTTPS Browser Hub URL must use port 443 and an exact BROWSER_HUB_ALLOWED_HOSTS entry.")
+    else:
+        is_loopback = host == "localhost"
+        try:
+            is_loopback = is_loopback or ip_address(host).is_loopback
+        except ValueError:
+            pass
+
+        allowed_internal_hosts = {"browser-hub", "browser-hub.railway.internal"}
+        if not is_loopback and not (host in allowed_internal_hosts and port == 8000):
+            raise RuntimeError("Plain HTTP is allowed only for loopback or the approved private browser-hub:8000 address.")
+
     if not api_key:
         raise RuntimeError("BROWSER_HUB_API_KEY is required in the MCP server environment.")
 
