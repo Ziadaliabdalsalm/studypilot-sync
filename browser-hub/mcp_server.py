@@ -7,10 +7,11 @@ from urllib.parse import urlparse
 
 import httpx
 import uvicorn
-from auth0_ai_mcp import create_mcp_client, with_required_scopes
-from auth0_ai_mcp.middleware import Auth0AsgiMiddleware
+from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
+
+from auth0_jwt import Auth0JWTVerifier
 
 mcp = MCPServer("StudyPilot Browser Hub", version="0.2.0")
 TIMEOUT_SECONDS = 60
@@ -113,15 +114,7 @@ def _auth0_config() -> tuple[str, str, list[str]]:
     return domain, audience, transport_hosts
 
 
-def _scope_guard(scope: str):
-    """Require an Auth0 permission in remote mode; leave local stdio usable."""
-    if MCP_TRANSPORT == "streamable-http":
-        return with_required_scopes(scope)
-    return lambda function: function
-
-
 @mcp.tool()
-@_scope_guard("browser:inspect")
 async def inspect_page(url: str) -> dict:
     """Read the title and visible text of an allowlisted HTTPS page. This tool is read-only."""
     base_url, api_key = _browser_hub_config()
@@ -192,18 +185,24 @@ def build_remote_app():
         validate_host=True,
         validate_origin=True,
     )
-    auth0_client = create_mcp_client(domain=domain, audience=audience)
-    mcp_app = mcp.streamable_http_app(
+    verifier = Auth0JWTVerifier(domain=domain, audience=audience)
+    remote_mcp = MCPServer(
+        "StudyPilot Browser Hub",
+        version="0.2.0",
+        token_verifier=verifier,
+        auth=AuthSettings(
+            issuer_url=f"https://{domain}/",
+            resource_server_url=audience,
+            required_scopes=REQUIRED_SCOPES,
+            validate_token_resource=True,
+        ),
+    )
+    remote_mcp.tool()(inspect_page)
+    mcp_app = remote_mcp.streamable_http_app(
         transport_security=security,
         stateless_http=True,
     )
-    secured_app = Auth0AsgiMiddleware(
-        mcp_app,
-        mcp_client=auth0_client,
-        scopes_supported=REQUIRED_SCOPES,
-        resource_name="StudyPilot Remote MCP",
-    )
-    return RemoteMCPGateway(secured_app)
+    return RemoteMCPGateway(mcp_app)
 
 
 if __name__ == "__main__":
