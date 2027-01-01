@@ -3,6 +3,10 @@ services:
     build:
       context: .
       dockerfile: EgressProxy.Dockerfile
+      cache_from:
+        - type=gha,scope=studypilot-egress-proxy
+      cache_to:
+        - type=gha,scope=studypilot-egress-proxy,mode=max
     env_file:
       - .env
     restart: unless-stopped
@@ -22,7 +26,12 @@ services:
       - proxy_egress
 
   browser-hub:
-    build: .
+    build:
+      context: .
+      cache_from:
+        - type=gha,scope=studypilot-browser-hub
+      cache_to:
+        - type=gha,scope=studypilot-browser-hub,mode=max
     ports:
       - "127.0.0.1:8000:8000"
     env_file:
@@ -48,6 +57,10 @@ services:
     build:
       context: .
       dockerfile: MCP.Dockerfile
+      cache_from:
+        - type=gha,scope=studypilot-remote-mcp
+      cache_to:
+        - type=gha,scope=studypilot-remote-mcp,mode=max
     env_file:
       - .env
     environment:
