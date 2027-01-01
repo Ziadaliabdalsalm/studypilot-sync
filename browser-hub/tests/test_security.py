@@ -3,7 +3,7 @@ import socket
 import pytest
 from fastapi import HTTPException
 
-from app.main import host_is_allowed, require_api_key, validate_target
+from app.main import egress_proxy_url, host_is_allowed, require_api_key, validate_target
 
 
 def _public_dns(monkeypatch):
@@ -18,6 +18,28 @@ def _public_dns(monkeypatch):
 
 def test_exact_allowed_host():
     assert host_is_allowed("manage.wix.com")
+
+def test_proxy_url_defaults_to_local_docker_service(monkeypatch):
+    monkeypatch.delenv("EGRESS_PROXY_URL", raising=False)
+    assert egress_proxy_url() == "http://egress-proxy:3128"
+
+
+def test_proxy_url_accepts_railway_private_service(monkeypatch):
+    monkeypatch.setenv("EGRESS_PROXY_URL", "http://egress-proxy.railway.internal:3128")
+    assert egress_proxy_url() == "http://egress-proxy.railway.internal:3128"
+
+
+@pytest.mark.parametrize("url", [
+    "https://egress-proxy.railway.internal:3128",
+    "http://example.com:3128",
+    "http://egress-proxy.railway.internal:8080",
+    "http://user:pass@egress-proxy:3128",
+    "http://egress-proxy:3128/path",
+])
+def test_proxy_url_rejects_unapproved_destination(monkeypatch, url):
+    monkeypatch.setenv("EGRESS_PROXY_URL", url)
+    with pytest.raises(HTTPException):
+        egress_proxy_url()
 
 
 def test_rejects_unlisted_host():
