@@ -53,6 +53,9 @@ jobs:
             printf 'ALLOWED_HOSTS=github.com,www.github.com\n'
           } > .env
 
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
       - name: Build and start isolated Docker services
         run: docker compose up --build -d
 
