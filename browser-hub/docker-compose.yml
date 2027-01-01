@@ -27,10 +27,6 @@ services:
       - "127.0.0.1:8000:8000"
     env_file:
       - .env
-    environment:
-      HTTPS_PROXY: http://${EGRESS_PROXY_USER}:${EGRESS_PROXY_PASSWORD}@egress-proxy:3128
-      HTTP_PROXY: http://${EGRESS_PROXY_USER}:${EGRESS_PROXY_PASSWORD}@egress-proxy:3128
-      NO_PROXY: localhost,127.0.0.1
     depends_on:
       - egress-proxy
     restart: unless-stopped
