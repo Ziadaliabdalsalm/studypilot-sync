@@ -33,6 +33,28 @@ def host_is_allowed(host: str) -> bool:
     # Exact-match only: no implicit subdomain trust.
     return host.lower().rstrip(".") in allowed_hosts()
 
+def egress_proxy_url() -> str:
+    """Accept only the named local or Railway-private proxy service."""
+    raw = os.getenv("EGRESS_PROXY_URL", "http://egress-proxy:3128").rstrip("/")
+    try:
+        parsed = urlsplit(raw)
+        host = (parsed.hostname or "").lower().rstrip(".")
+        port = parsed.port or 80
+    except ValueError as exc:
+        raise HTTPException(status_code=503, detail="Egress proxy URL is invalid.") from exc
+    if (
+        parsed.scheme != "http"
+        or parsed.path not in ("", "/")
+        or parsed.query
+        or parsed.fragment
+        or parsed.username
+        or parsed.password
+        or port != 3128
+        or host not in {"egress-proxy", "egress-proxy.railway.internal"}
+    ):
+        raise HTTPException(status_code=503, detail="Egress proxy must use the approved private service address.")
+    return raw
+
 
 def _validate_https_url(url: str) -> tuple[str, str]:
     try:
@@ -122,7 +144,7 @@ async def playwright_inspect(body: InspectRequest):
             browser = await p.chromium.launch(
                 headless=True,
                 proxy={
-                    "server": "http://egress-proxy:3128",
+                    "server": egress_proxy_url(),
                     "username": proxy_user,
                     "password": proxy_password,
                 },
