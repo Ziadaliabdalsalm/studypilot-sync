@@ -32,6 +32,51 @@ jobs:
       - name: Run security tests
         run: pytest -q
 
+  render-free-image-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+      - name: Build the actual Render Dockerfile
+        working-directory: browser-hub
+        run: docker build --pull -f Render.Dockerfile -t studypilot-render-free:ci .
+      - name: Start all three processes under the Render Free memory ceiling
+        run: |
+          set -euo pipefail
+          docker run -d --name studypilot-render-free-ci \
+            --memory=512m --memory-swap=512m \
+            -p 127.0.0.1:10000:10000 \
+            -e PORT=10000 \
+            -e BROWSER_HUB_API_KEY=ci-internal-key-not-for-production \
+            -e EGRESS_PROXY_USER=ci-proxy-user \
+            -e EGRESS_PROXY_PASSWORD=ci-proxy-password \
+            -e AUTH0_DOMAIN=ci-tenant.auth0.com \
+            -e AUTH0_AUDIENCE=https://127.0.0.1/mcp \
+            -e MCP_ALLOWED_HOSTS=127.0.0.1 \
+            -e ALLOWED_HOSTS=github.com,www.github.com \
+            studypilot-render-free:ci
+          for attempt in $(seq 1 90); do
+            if curl --fail --silent http://127.0.0.1:10000/health >/dev/null; then
+              break
+            fi
+            if [ "$attempt" -eq 90 ]; then
+              docker logs studypilot-render-free-ci
+              exit 1
+            fi
+            sleep 2
+          done
+          docker exec studypilot-render-free-ci python -c "import json,urllib.request; d=json.load(urllib.request.urlopen('http://127.0.0.1:8000/health',timeout=5)); assert d['status']=='ok' and d['playwright_inspection'] is True"
+          docker exec studypilot-render-free-ci python -c "from playwright.sync_api import sync_playwright; p=sync_playwright().start(); b=p.chromium.launch(headless=True); page=b.new_page(); page.set_content('<title>StudyPilot smoke</title><p>ok</p>'); assert page.title()=='StudyPilot smoke'; b.close(); p.stop()"
+          docker stats --no-stream studypilot-render-free-ci
+      - name: Show Render image logs on failure
+        if: failure()
+        run: docker logs studypilot-render-free-ci || true
+      - name: Remove Render image container
+        if: always()
+        run: docker rm -f studypilot-render-free-ci || true
+
   docker-network-isolation:
     runs-on: ubuntu-latest
     timeout-minutes: 20
