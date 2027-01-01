@@ -110,3 +110,51 @@ async def test_api_key_rejects_wrong_value(monkeypatch):
 async def test_api_key_accepts_correct_value(monkeypatch):
     monkeypatch.setenv("BROWSER_HUB_API_KEY", "correct-secret")
     assert await require_api_key("Bearer correct-secret") is None
+\n\nimport asyncio
+import base64
+import socket
+
+import pytest
+
+import egress_proxy
+
+
+def test_proxy_authority_requires_exact_allowlisted_host(monkeypatch):
+    monkeypatch.setenv("ALLOWED_HOSTS", "manage.wix.com")
+    assert egress_proxy.parse_authority("manage.wix.com:443") == "manage.wix.com"
+    with pytest.raises(PermissionError):
+        egress_proxy.parse_authority("evil.manage.wix.com:443")
+
+
+@pytest.mark.parametrize("authority", [
+    "127.0.0.1:443",
+    "manage.wix.com:8443",
+    "manage.wix.com",
+    "user@manage.wix.com:443",
+    "[::1]:443",
+])
+def test_proxy_rejects_unsafe_authorities(monkeypatch, authority):
+    monkeypatch.setenv("ALLOWED_HOSTS", "manage.wix.com")
+    with pytest.raises((ValueError, PermissionError)):
+        egress_proxy.parse_authority(authority)
+
+
+@pytest.mark.asyncio
+async def test_proxy_rejects_mixed_public_private_dns(monkeypatch):
+    async def fake_getaddrinfo(*args, **kwargs):
+        return [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443)),
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("169.254.169.254", 443)),
+        ]
+    monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", fake_getaddrinfo)
+    with pytest.raises(PermissionError):
+        await egress_proxy.resolve_public("manage.wix.com")
+
+
+def test_proxy_authentication_is_required(monkeypatch):
+    monkeypatch.setenv("EGRESS_PROXY_USER", "hub")
+    monkeypatch.setenv("EGRESS_PROXY_PASSWORD", "strong-secret")
+    assert not egress_proxy._authorized({})
+    token = base64.b64encode(b"hub:strong-secret").decode()
+    assert egress_proxy._authorized({"proxy-authorization": f"Basic {token}"})
+    assert not egress_proxy._authorized({"proxy-authorization": "Basic wrong"})
