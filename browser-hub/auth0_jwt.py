@@ -29,6 +29,7 @@ class Auth0JWTVerifier(TokenVerifier):
         self.timeout_seconds = timeout_seconds
         self._keys: dict[str, dict[str, Any]] = {}
         self._cache_expires_at = 0.0
+        self._last_unknown_kid_refresh = 0.0
         self._lock = asyncio.Lock()
 
     async def _request_jwks(self) -> dict[str, Any]:
@@ -88,9 +89,13 @@ class Auth0JWTVerifier(TokenVerifier):
             keys = await self._load_keys()
             jwk_data = keys.get(kid)
             if jwk_data is None:
-                # Refresh once to support Auth0 signing-key rotation.
-                keys = await self._load_keys(force=True)
-                jwk_data = keys.get(kid)
+                # Refresh for key rotation, but throttle unknown-kid refreshes to
+                # prevent attacker-controlled tokens from causing a JWKS fetch per request.
+                now = time.monotonic()
+                if now - self._last_unknown_kid_refresh >= 30:
+                    self._last_unknown_kid_refresh = now
+                    keys = await self._load_keys(force=True)
+                    jwk_data = keys.get(kid)
             if jwk_data is None:
                 return None
 
