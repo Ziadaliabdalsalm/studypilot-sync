@@ -6,12 +6,26 @@ from fastapi import HTTPException
 from app.main import host_is_allowed, require_api_key, validate_target
 
 
+def _public_dns(monkeypatch):
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda *args, **kwargs: [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))
+        ],
+    )
+
+
 def test_exact_allowed_host():
     assert host_is_allowed("manage.wix.com")
 
 
-def test_rejects_unrelated_host():
+def test_rejects_unlisted_host():
     assert not host_is_allowed("evil-example.com")
+
+
+def test_rejects_unapproved_subdomain():
+    assert not host_is_allowed("random.manage.wix.com")
 
 
 def test_rejects_http_scheme():
@@ -32,6 +46,18 @@ def test_rejects_unlisted_host():
     assert exc.value.status_code == 403
 
 
+def test_rejects_nonstandard_port():
+    with pytest.raises(HTTPException) as exc:
+        validate_target("https://manage.wix.com:8443")
+    assert exc.value.status_code == 403
+
+
+def test_rejects_ip_literal():
+    with pytest.raises(HTTPException) as exc:
+        validate_target("https://93.184.216.34")
+    assert exc.value.status_code == 403
+
+
 def test_blocks_private_dns_result(monkeypatch):
     monkeypatch.setattr(
         socket,
@@ -43,6 +69,25 @@ def test_blocks_private_dns_result(monkeypatch):
     with pytest.raises(HTTPException) as exc:
         validate_target("https://manage.wix.com")
     assert exc.value.status_code == 403
+
+
+def test_blocks_mixed_public_and_private_dns(monkeypatch):
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda *args, **kwargs: [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443)),
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.0.0.5", 443)),
+        ],
+    )
+    with pytest.raises(HTTPException) as exc:
+        validate_target("https://manage.wix.com")
+    assert exc.value.status_code == 403
+
+
+def test_accepts_allowlisted_public_dns(monkeypatch):
+    _public_dns(monkeypatch)
+    assert validate_target("https://manage.wix.com") == "https://manage.wix.com"
 
 
 @pytest.mark.asyncio
