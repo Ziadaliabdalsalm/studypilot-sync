@@ -48,8 +48,8 @@ jobs:
             printf 'EGRESS_PROXY_USER=%s\n' "$(openssl rand -hex 12)"
             printf 'EGRESS_PROXY_PASSWORD=%s\n' "$(openssl rand -hex 32)"
             printf 'AUTH0_DOMAIN=ci-tenant.auth0.com\n'
-            printf 'AUTH0_AUDIENCE=https://localhost/mcp\n'
-            printf 'MCP_ALLOWED_HOSTS=localhost\n'
+            printf 'AUTH0_AUDIENCE=https://127.0.0.1/mcp\n'
+            printf 'MCP_ALLOWED_HOSTS=127.0.0.1\n'
             printf 'MCP_TRANSPORT=streamable-http\n'
             printf 'ALLOWED_HOSTS=github.com,www.github.com\n'
           } > .env
@@ -193,7 +193,7 @@ jobs:
           with urllib.request.urlopen(metadata_url, timeout=5) as response:
               metadata = json.load(response)
               assert response.status == 200
-              assert metadata["resource"] == "https://localhost/mcp"
+              assert metadata["resource"] == "https://127.0.0.1/mcp"
               assert "https://ci-tenant.auth0.com/" in metadata["authorization_servers"]
               assert "browser:inspect" in metadata["scopes_supported"]
               print("PASS: Protected Resource Metadata advertises the expected resource, issuer, and scope.")
