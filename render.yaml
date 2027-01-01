@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: studypilot-2027
+    runtime: docker
+    plan: free
+    rootDir: browser-hub
+    dockerfilePath: ./Render.Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeploy: false
+    envVars:
+      - key: BROWSER_HUB_API_KEY
+        sync: false
+      - key: EGRESS_PROXY_USER
+        sync: false
+      - key: EGRESS_PROXY_PASSWORD
+        sync: false
+      - key: AUTH0_DOMAIN
+        sync: false
+      - key: AUTH0_AUDIENCE
+        sync: false
+      - key: MCP_ALLOWED_HOSTS
+        sync: false
+      - key: ALLOWED_HOSTS
+        value: developement2025-studypilot-1.editor.wix.com,manage.wix.com,notion.so,www.notion.so,api.notion.com,github.com,www.github.com
