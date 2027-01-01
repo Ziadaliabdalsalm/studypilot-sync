@@ -5,6 +5,7 @@ on:
     branches:
       - feature/browser-hub
       - feature/remote-mcp
+      - feature/render-free-single-service
     paths:
       - "browser-hub/**"
       - ".github/workflows/browser-hub-ci.yml"
