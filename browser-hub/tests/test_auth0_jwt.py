@@ -28,18 +28,22 @@ def _new_signing_key(kid="key-1"):
 
 
 class StaticJWKSVerifier(Auth0JWTVerifier):
-    def __init__(self, jwks, **kwargs):
+    def __init__(self, jwks, *, refreshed_jwks=None, **kwargs):
         super().__init__(
             domain="ci-tenant.auth0.com",
             audience="https://mcp.example.test/mcp",
             **kwargs,
         )
         self.jwks = jwks
+        self.refreshed_jwks = refreshed_jwks
         self.jwks_requests = 0
 
     async def _request_jwks(self):
         self.jwks_requests += 1
-        return {"keys": self.jwks}
+        keys = self.jwks
+        if self.jwks_requests > 1 and self.refreshed_jwks is not None:
+            keys = self.refreshed_jwks
+        return {"keys": keys}
 
 
 def _token(private_key, **overrides):
@@ -119,7 +123,7 @@ async def test_auth0_verifier_rejects_non_rs256_algorithm():
 async def test_auth0_verifier_refreshes_jwks_once_for_signing_key_rotation():
     old_private, old_jwk = _new_signing_key("key-old")
     new_private, new_jwk = _new_signing_key("key-1")
-    verifier = StaticJWKSVerifier([old_jwk])
+    verifier = StaticJWKSVerifier([old_jwk], refreshed_jwks=[new_jwk])
     token = _token(new_private)
 
     assert await verifier.verify_token(token) is not None
