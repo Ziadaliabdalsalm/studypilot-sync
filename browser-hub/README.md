@@ -10,16 +10,16 @@ Private browser-automation service for StudyPilot 2027. This is a development sc
 - Browser requests are restricted to GET/HEAD and a bounded set of resource types; request count, navigation time, and extracted text are capped.
 - Downloads and service workers are disabled; popups are closed.
 - Docker runs read-only, without Linux capabilities, with no-new-privileges, PID/memory/CPU limits, and loopback-only port binding.
-- Browser Use agent endpoint remains disabled (HTTP 501).
+- A dedicated CONNECT egress proxy is the browser container's only network path; it enforces exact hostname allowlisting, port 443, authenticated proxy access, public-only DNS answers, and connects to a validated numeric IP to reduce DNS-rebinding risk.\n- Browser Use agent endpoint remains disabled (HTTP 501).
 
 ## Important remaining security boundary
-Application-level DNS checks reduce SSRF risk but do not eliminate DNS time-of-check/time-of-use races or every Chromium networking path. Docker Compose resource limits are not network egress isolation. Do not deploy this service or expose it remotely until it is placed behind a network-level egress policy/firewall that blocks loopback, private, link-local, metadata, and reserved ranges for IPv4 and IPv6, and permits only explicitly approved destinations. A dedicated egress proxy with destination/IP enforcement is preferred.
+The browser container is attached only to an internal Docker network and has no direct external route; the proxy is dual-homed and is the intended egress choke point. The proxy validates every CONNECT request, rejects a DNS answer if any IPv4/IPv6 address is non-global, and connects to one of the validated numeric addresses (DNS pinning). This materially reduces SSRF and DNS-rebinding risk, but Docker host networking, proxy implementation, DNS infrastructure, and deployment configuration remain part of the security boundary. It is not a substitute for host-level firewall policy in a hostile multi-tenant environment. Keep the proxy unexposed, use unique credentials, and do not deploy remotely until independent network-level tests verify that the browser container cannot reach the internet except through this proxy.
 
 ## Local REST service
 1. Copy .env.example to .env.
-2. Set a long random BROWSER_HUB_API_KEY.
+2. Set long random values for BROWSER_HUB_API_KEY, EGRESS_PROXY_USER, and EGRESS_PROXY_PASSWORD.
 3. Keep the service bound to loopback; do not add public port mappings.
-4. Build and run with docker compose up --build.
+4. Build and run both isolated services with docker compose up --build. The browser container must not be given any additional network.
 5. Check GET http://localhost:8000/health.
 
 ## Local MCP adapter (stdio)
