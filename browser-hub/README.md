@@ -10,7 +10,8 @@ Private browser-automation service for StudyPilot 2027. This is a development sc
 - Browser requests are restricted to GET/HEAD and a bounded set of resource types; request count, navigation time, and extracted text are capped.
 - Downloads and service workers are disabled; popups are closed.
 - Docker runs read-only, without Linux capabilities, with no-new-privileges, PID/memory/CPU limits, and loopback-only port binding.
-- A dedicated CONNECT egress proxy is the browser container's only network path; it enforces exact hostname allowlisting, port 443, authenticated proxy access, public-only DNS answers, and connects to a validated numeric IP to reduce DNS-rebinding risk.\n- Browser Use agent endpoint remains disabled (HTTP 501).
+- A dedicated CONNECT egress proxy is the browser container's only network path; it enforces exact hostname allowlisting, port 443, authenticated proxy access, public-only DNS answers, and connects to a validated numeric IP to reduce DNS-rebinding risk.
+- Browser Use agent endpoint remains disabled (HTTP 501).
 
 ## Important remaining security boundary
 The browser container is attached only to an internal Docker network and has no direct external route; the proxy is dual-homed and is the intended egress choke point. The proxy validates every CONNECT request, rejects a DNS answer if any IPv4/IPv6 address is non-global, and connects to one of the validated numeric addresses (DNS pinning). This materially reduces SSRF and DNS-rebinding risk, but Docker host networking, proxy implementation, DNS infrastructure, and deployment configuration remain part of the security boundary. It is not a substitute for host-level firewall policy in a hostile multi-tenant environment. Keep the proxy unexposed, use unique credentials, and do not deploy remotely until independent network-level tests verify that the browser container cannot reach the internet except through this proxy.
