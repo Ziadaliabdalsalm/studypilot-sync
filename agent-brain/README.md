@@ -17,7 +17,7 @@ Provider-neutral orchestration core for StudyPilot. Phase B adds an opt-in Groq 
 
 - Production adapter: `agent_brain.tools.mcp_gateway.StreamableHTTPMCPGateway`.
 - Uses the official MCP Python SDK Streamable HTTP client, not the TEST_ONLY JSON-RPC transport.
-- The synchronous `ToolGateway` contract is preserved; each list/call operation creates and closes a short-lived MCP session.
+- The synchronous `ToolGateway` contract is preserved; each list/call operation creates and closes a short-lived MCP session. When called from an async application, run the synchronous Orchestrator in a worker thread; the gateway rejects direct use inside an active event loop.
 - Public MCP endpoints must use HTTPS. Plain HTTP is accepted only for loopback development.
 - The host application supplies a token callback. A fresh bearer token is requested for each operation; the adapter does not store tokens or implement OAuth refresh.
 - The supplied token must already be valid for the Remote MCP audience and required scope. Missing/invalid tokens fail closed.
