@@ -114,7 +114,12 @@ class GroqProvider:
                         "type": "object",
                         "properties": {
                             "name": {"type": "string"},
-                            "arguments": {\n                                "type": "object",\n                                "properties": {"url": {"type": "string"}},\n                                "required": ["url"],\n                                "additionalProperties": False,\n                            },
+                            "arguments": {
+                                "type": "object",
+                                "properties": {"url": {"type": "string"}},
+                                "required": ["url"],
+                                "additionalProperties": False,
+                            },
                         },
                         "required": ["name", "arguments"],
                         "additionalProperties": False,
