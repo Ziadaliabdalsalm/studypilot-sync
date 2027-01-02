@@ -23,6 +23,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 BROWSER_HUB_ROOT = Path(__file__).resolve().parents[2] / "browser-hub"
 sys.path.insert(0, str(BROWSER_HUB_ROOT))
 mcp_server = importlib.import_module("mcp_server")
+_ORIGINAL_AUTH0_JWT_VERIFIER = mcp_server.Auth0JWTVerifier
 
 from agent_brain.tools.mcp_gateway import StreamableHTTPMCPGateway
 
@@ -101,7 +102,7 @@ def full_remote_mcp_flow(monkeypatch):
     _BrowserHubHandler.seen_authorization = None
 
     def local_verifier(domain, audience):
-        verifier = mcp_server.Auth0JWTVerifier(domain, audience)
+        verifier = _ORIGINAL_AUTH0_JWT_VERIFIER(domain=domain, audience=audience)
         verifier.jwks_url = jwks_url
         return verifier
 
