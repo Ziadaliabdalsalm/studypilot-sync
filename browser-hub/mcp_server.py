@@ -133,6 +133,28 @@ def _auth0_config() -> tuple[str, str, list[str]]:
     return domain, audience, transport_hosts
 
 
+def _validate_inspect_response(payload: object) -> dict:
+    """Enforce the Browser Hub response contract before exposing data to MCP clients."""
+    if not isinstance(payload, dict):
+        raise ValueError("invalid Browser Hub response")
+    required = {"ok", "http_status", "final_url", "title", "text", "requests_checked"}
+    if set(payload) != required:
+        raise ValueError("invalid Browser Hub response")
+    if type(payload["ok"]) is not bool:
+        raise ValueError("invalid Browser Hub response")
+    status = payload["http_status"]
+    if status is not None and (type(status) is not int or not 100 <= status <= 599):
+        raise ValueError("invalid Browser Hub response")
+    for key, limit in (("final_url", 2048), ("title", 1000), ("text", 8000)):
+        value = payload[key]
+        if not isinstance(value, str) or len(value) > limit:
+            raise ValueError("invalid Browser Hub response")
+    checked = payload["requests_checked"]
+    if type(checked) is not int or not 0 <= checked <= 80:
+        raise ValueError("invalid Browser Hub response")
+    return payload
+
+
 @mcp.tool()
 async def inspect_page(url: str) -> dict:
     """Read the title and visible text of an allowlisted HTTPS page. This tool is read-only."""
@@ -144,7 +166,10 @@ async def inspect_page(url: str) -> dict:
             headers={"Authorization": f"Bearer {api_key}"},
         )
         response.raise_for_status()
-        return response.json()
+        try:
+            return _validate_inspect_response(response.json())
+        except (ValueError, TypeError):
+            raise RuntimeError("Browser Hub returned an invalid inspection response") from None
 
 
 class RemoteMCPGateway:
