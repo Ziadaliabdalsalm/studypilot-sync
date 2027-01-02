@@ -19,10 +19,13 @@ From this directory:
 
 ```bash
 python -m pip install -r requirements.txt
-python -m pytest
+python -m pytest -q
 ```
 
-Tests inject a fake transport and never contact Groq. Use synthetic data only. Do not add credentials to Git, logs, Browser Hub, Remote MCP, or Egress Proxy.
+- Provider tests inject a fake transport and never contact Groq.
+- Orchestrator integration tests use `FakeProvider` and an in-memory fake MCP contract gateway.
+- The fake gateway covers the application's tool-list/call boundary; it does not implement MCP JSON-RPC framing and does not prove connectivity to a real MCP server.
+- Tests use synthetic data only. Do not add credentials to Git, logs, Browser Hub, Remote MCP, or Egress Proxy.
 
 ## Current limits
 
