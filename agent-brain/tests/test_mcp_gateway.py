@@ -19,10 +19,13 @@ from agent_brain.tools.mcp_gateway import StreamableHTTPMCPGateway
 def sdk_mcp_endpoint():
     server = MCPServer("StudyPilot synthetic MCP", version="0.0.1")
     calls = []
+    state = {"delay": 0.0}
 
     @server.tool()
     async def inspect_page(url: str) -> dict:
         """Return synthetic page metadata without making a network request."""
+        if state["delay"]:
+            await asyncio.sleep(state["delay"])
         calls.append(url)
         return {"title": "Synthetic page", "url": url}
 
@@ -59,14 +62,14 @@ def sdk_mcp_endpoint():
         pytest.fail("synthetic MCP server did not start")
 
     try:
-        yield f"http://127.0.0.1:{port}/mcp", calls, observed_authorization
+        yield f"http://127.0.0.1:{port}/mcp", calls, observed_authorization, state
     finally:
         uvicorn_server.should_exit = True
         thread.join(timeout=5)
 
 
 def test_official_sdk_streamable_http_lists_tools_and_calls_tool(sdk_mcp_endpoint):
-    endpoint, calls, observed_authorization = sdk_mcp_endpoint
+    endpoint, calls, observed_authorization, _ = sdk_mcp_endpoint
     token_requests = []
 
     def token_provider():
@@ -91,12 +94,15 @@ def test_official_sdk_streamable_http_lists_tools_and_calls_tool(sdk_mcp_endpoin
 
 
 def test_token_is_requested_again_for_each_operation(sdk_mcp_endpoint):
-    endpoint, _, _ = sdk_mcp_endpoint
+    endpoint, _, observed_authorization, _ = sdk_mcp_endpoint
     supplied = iter(["first-synthetic-token", "second-synthetic-token"])
     gateway = StreamableHTTPMCPGateway(endpoint, lambda: next(supplied), timeout_seconds=3)
 
     gateway.list_tools()
     gateway.list_tools()
+
+    assert b"Bearer first-synthetic-token" in observed_authorization
+    assert b"Bearer second-synthetic-token" in observed_authorization
 
 
 def test_rejects_non_loopback_plain_http():
@@ -134,7 +140,7 @@ def test_tool_timeout_must_be_positive(sdk_mcp_endpoint):
 
 
 def test_sync_gateway_requires_worker_thread_inside_async_application(sdk_mcp_endpoint):
-    endpoint, _, _ = sdk_mcp_endpoint
+    endpoint, _, _, _ = sdk_mcp_endpoint
     gateway = StreamableHTTPMCPGateway(endpoint, lambda: "synthetic-token")
 
     async def invoke_from_event_loop():
@@ -142,3 +148,12 @@ def test_sync_gateway_requires_worker_thread_inside_async_application(sdk_mcp_en
             gateway.list_tools()
 
     asyncio.run(invoke_from_event_loop())
+
+
+def test_mcp_tool_call_enforces_timeout(sdk_mcp_endpoint):
+    endpoint, _, _, state = sdk_mcp_endpoint
+    state["delay"] = 0.2
+    gateway = StreamableHTTPMCPGateway(endpoint, lambda: "synthetic-token", timeout_seconds=0.03)
+
+    with pytest.raises(TimeoutError, match="timed out"):
+        gateway.call_tool("inspect_page", {"url": "https://example.org/slow"}, 0.03)
