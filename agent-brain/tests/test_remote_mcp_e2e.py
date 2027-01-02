@@ -55,6 +55,8 @@ class _JWKSHandler(BaseHTTPRequestHandler):
 class _BrowserHubHandler(BaseHTTPRequestHandler):
     seen_authorization = None
     expected_key = "synthetic-browser-hub-key"
+    response_status = 200
+    delay_seconds = 0
 
     def log_message(self, format, *args):
         return
@@ -63,10 +65,14 @@ class _BrowserHubHandler(BaseHTTPRequestHandler):
         type(self).seen_authorization = self.headers.get("Authorization")
         length = int(self.headers.get("Content-Length", "0"))
         request = json.loads(self.rfile.read(length).decode())
+        if type(self).delay_seconds:
+            time.sleep(type(self).delay_seconds)
         if self.path != "/v1/playwright/inspect":
             status, result = 404, {"detail": "Not found"}
         elif type(self).seen_authorization != f"Bearer {type(self).expected_key}":
             status, result = 401, {"detail": "Invalid bearer token."}
+        elif type(self).response_status != 200:
+            status, result = type(self).response_status, {"detail": "Synthetic upstream failure"}
         else:
             status, result = 200, {
                 "ok": True,
@@ -104,6 +110,8 @@ def full_remote_mcp_flow(monkeypatch):
     hub_server, hub_thread, hub_url = _serve(_BrowserHubHandler)
     _BrowserHubHandler.expected_key = "synthetic-browser-hub-key"
     _BrowserHubHandler.seen_authorization = None
+    _BrowserHubHandler.response_status = 200
+    _BrowserHubHandler.delay_seconds = 0
 
     def local_verifier(domain, audience):
         verifier = _ORIGINAL_AUTH0_JWT_VERIFIER(domain=domain, audience=audience)
@@ -201,3 +209,45 @@ def test_orchestrator_runs_fake_provider_through_real_mcp_and_browser_hub(full_r
     assert result.tool_results[0].success is True
     assert "Synthetic page through Browser Hub" in result.tool_results[0].content
     assert _BrowserHubHandler.seen_authorization == "Bearer synthetic-browser-hub-key"
+
+
+
+def test_orchestrator_propagates_remote_mcp_tool_failure(full_remote_mcp_flow):
+    endpoint, token = full_remote_mcp_flow
+    _BrowserHubHandler.response_status = 503
+    gateway = StreamableHTTPMCPGateway(endpoint, lambda: token, timeout_seconds=5)
+    orchestrator = Orchestrator(
+        provider=FakeProvider(
+            Plan((ToolCall("inspect_page", {"url": "https://example.org/synthetic"}),))
+        ),
+        gateway=gateway,
+        policy=Policy({"example.org"}),
+        task_timeout_seconds=10,
+        per_tool_timeout_seconds=5,
+    )
+
+    result = orchestrator.run(TaskRequest("Inspect synthetic page", "full-e2e-failure"))
+
+    assert result.status is TaskStatus.FAILED
+    assert result.calls_made == 1
+    assert result.tool_results[0].success is False
+
+
+def test_orchestrator_marks_remote_mcp_timeout(full_remote_mcp_flow):
+    endpoint, token = full_remote_mcp_flow
+    _BrowserHubHandler.delay_seconds = 0.3
+    gateway = StreamableHTTPMCPGateway(endpoint, lambda: token, timeout_seconds=2)
+    orchestrator = Orchestrator(
+        provider=FakeProvider(
+            Plan((ToolCall("inspect_page", {"url": "https://example.org/synthetic"}),))
+        ),
+        gateway=gateway,
+        policy=Policy({"example.org"}),
+        task_timeout_seconds=2,
+        per_tool_timeout_seconds=0.05,
+    )
+
+    result = orchestrator.run(TaskRequest("Inspect synthetic page", "full-e2e-timeout"))
+
+    assert result.status is TaskStatus.TIMED_OUT
+    assert result.calls_made == 0
