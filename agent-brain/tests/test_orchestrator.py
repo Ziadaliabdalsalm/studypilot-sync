@@ -67,3 +67,32 @@ def test_provider_malformed_plan_fails_closed():
     result = runner.run(TaskRequest("Inspect", "req-malformed"))
     assert result.status is TaskStatus.DENIED
     assert gateway.calls == []
+
+
+def test_denies_tool_not_advertised_by_gateway():
+    class EmptyCatalogGateway(FakeToolGateway):
+        def list_tools(self):
+            return []
+
+    plan = Plan((ToolCall("inspect_page", {"url": "https://example.org"}),))
+    gateway = EmptyCatalogGateway()
+    runner = Orchestrator(FakeProvider(plan), gateway, Policy({"example.org"}))
+    result = runner.run(TaskRequest("Inspect", "req-missing-catalog"))
+    assert result.status is TaskStatus.DENIED
+    assert gateway.calls == []
+
+
+def test_provider_time_counts_against_task_deadline():
+    import time
+
+    class SlowProvider:
+        def generate_plan(self, task, context, tool_catalog):
+            time.sleep(0.02)
+            return Plan()
+
+    runner = Orchestrator(
+        SlowProvider(), FakeToolGateway(), Policy({"example.org"}),
+        task_timeout_seconds=0.005,
+    )
+    result = runner.run(TaskRequest("Inspect", "req-provider-timeout"))
+    assert result.status is TaskStatus.TIMED_OUT
