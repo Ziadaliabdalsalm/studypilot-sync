@@ -109,8 +109,10 @@ async def require_api_key(authorization: str | None = Header(default=None)) -> N
     expected = os.getenv("BROWSER_HUB_API_KEY", "")
     if not expected:
         raise HTTPException(status_code=503, detail="Browser Hub API key is not configured.")
-    supplied = authorization.removeprefix("Bearer ").strip() if authorization else ""
-    if not hmac.compare_digest(supplied, expected):
+    scheme, separator, supplied = authorization.partition(" ") if authorization else ("", "", "")
+    if not separator or scheme.lower() != "bearer" or not supplied.strip():
+        raise HTTPException(status_code=401, detail="Invalid bearer token.")
+    if not hmac.compare_digest(supplied.strip(), expected):
         raise HTTPException(status_code=401, detail="Invalid bearer token.")
 
 
