@@ -18,6 +18,18 @@ TIMEOUT_SECONDS = 60
 DEFAULT_BROWSER_HUB_URL = "http://127.0.0.1:8000"
 MCP_TRANSPORT = os.getenv("MCP_TRANSPORT", "stdio").strip().lower()
 REQUIRED_SCOPES = ["browser:inspect"]
+
+
+def _mcp_listen_port() -> int:
+    """Honor Render's assigned PORT while preserving the local Compose default."""
+    raw_port = os.getenv("PORT") or os.getenv("MCP_PORT", "3001")
+    try:
+        port = int(raw_port)
+    except ValueError as exc:
+        raise RuntimeError("MCP listen port must be an integer.") from exc
+    if not 1 <= port <= 65535:
+        raise RuntimeError("MCP listen port must be between 1 and 65535.")
+    return port
 RESOURCE_METADATA_PATHS = {
     "/.well-known/oauth-protected-resource",
     "/.well-known/oauth-protected-resource/mcp",
@@ -258,7 +270,7 @@ if __name__ == "__main__":
         uvicorn.run(
             app,
             host=os.getenv("MCP_HOST", "0.0.0.0"),
-            port=int(os.getenv("MCP_PORT", "3001")),
+            port=_mcp_listen_port(),
             proxy_headers=False,
             server_header=False,
         )
