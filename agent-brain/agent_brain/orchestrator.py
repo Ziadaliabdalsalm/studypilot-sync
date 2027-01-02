@@ -42,9 +42,14 @@ class Orchestrator:
             ):
                 raise ValueError("invalid tool catalog")
             plan = self.provider.generate_plan(request, (), catalog)
+            if monotonic() >= deadline:
+                raise TimeoutError("task deadline exceeded")
             if not isinstance(plan, Plan):
                 raise PolicyDenied("provider returned a malformed plan")
             self.policy.validate_plan(plan)
+            available_tools = {item.name for item in catalog}
+            if any(call.name not in available_tools for call in plan.calls):
+                raise PolicyDenied("planned tool is not in the advertised catalog")
 
             for call in plan.calls:
                 remaining = deadline - monotonic()
