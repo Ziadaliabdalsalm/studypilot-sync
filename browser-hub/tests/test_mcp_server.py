@@ -133,3 +133,58 @@ def test_browser_hub_https_allowlist_rejects_wildcards_and_ip_literals(monkeypat
         monkeypatch.setenv("BROWSER_HUB_ALLOWED_HOSTS", allowed_hosts)
         with pytest.raises(RuntimeError):
             _browser_hub_config()
+
+
+
+def test_browser_hub_inspection_response_contract_accepts_valid_payload():
+    from mcp_server import _validate_inspect_response
+
+    payload = {
+        "ok": True,
+        "http_status": 200,
+        "final_url": "https://example.org/",
+        "title": "Synthetic page",
+        "text": "Synthetic content",
+        "requests_checked": 3,
+    }
+    assert _validate_inspect_response(payload) == payload
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        None,
+        [],
+        {"ok": True},
+        {
+            "ok": "true", "http_status": 200, "final_url": "https://example.org/",
+            "title": "Synthetic", "text": "content", "requests_checked": 1,
+        },
+        {
+            "ok": True, "http_status": "200", "final_url": "https://example.org/",
+            "title": "Synthetic", "text": "content", "requests_checked": 1,
+        },
+        {
+            "ok": True, "http_status": 200, "final_url": "https://example.org/",
+            "title": "Synthetic", "text": "content", "requests_checked": True,
+        },
+        {
+            "ok": True, "http_status": 200, "final_url": "https://example.org/",
+            "title": "Synthetic", "text": "content", "requests_checked": 81,
+        },
+        {
+            "ok": True, "http_status": 200, "final_url": "https://example.org/",
+            "title": "Synthetic", "text": "x" * 8001, "requests_checked": 1,
+        },
+        {
+            "ok": True, "http_status": 200, "final_url": "https://example.org/",
+            "title": "Synthetic", "text": "content", "requests_checked": 1,
+            "unexpected": "field",
+        },
+    ],
+)
+def test_browser_hub_inspection_response_contract_rejects_invalid_payload(payload):
+    from mcp_server import _validate_inspect_response
+
+    with pytest.raises(ValueError, match="invalid Browser Hub response"):
+        _validate_inspect_response(payload)
