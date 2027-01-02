@@ -13,6 +13,30 @@ Provider-neutral orchestration core for StudyPilot. Phase B adds an opt-in Groq 
 - No automatic retries: this avoids accidental duplicate requests and usage.
 - Provider output remains untrusted. The existing Orchestrator and Policy must validate every proposed call before the gateway can execute it.
 
+## Remote MCP gateway
+
+- Production adapter: `agent_brain.tools.mcp_gateway.StreamableHTTPMCPGateway`.
+- Uses the official MCP Python SDK Streamable HTTP client, not the TEST_ONLY JSON-RPC transport.
+- The synchronous `ToolGateway` contract is preserved; each list/call operation creates and closes a short-lived MCP session.
+- Public MCP endpoints must use HTTPS. Plain HTTP is accepted only for loopback development.
+- The host application supplies a token callback. A fresh bearer token is requested for each operation; the adapter does not store tokens or implement OAuth refresh.
+- The supplied token must already be valid for the Remote MCP audience and required scope. Missing/invalid tokens fail closed.
+- Tool calls are not automatically retried. The current Browser Hub capability remains read-only inspection.
+- This adapter has synthetic loopback integration coverage only. It does not establish live Auth0, Render, Railway, Browser Hub, or Egress Proxy connectivity.
+
+Example construction (the hosting application must provide its own approved token supplier):
+
+```python
+from agent_brain.tools.mcp_gateway import StreamableHTTPMCPGateway
+
+gateway = StreamableHTTPMCPGateway(
+    endpoint="https://YOUR-MCP-HOST/mcp",
+    token_provider=your_short_lived_token_supplier,
+)
+```
+
+Do not put bearer tokens in source control, logs, task payloads, or this example.
+
 ## Safe local tests
 
 From this directory:
