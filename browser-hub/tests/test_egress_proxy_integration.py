@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+import socket
 
 import egress_proxy
 
@@ -52,14 +53,14 @@ def test_authenticated_connect_tunnels_to_synthetic_upstream(monkeypatch):
             )
             writer.write(
                 (
-                    "CONNECT allowed.example:443 HTTP/1.1\\r\\n"
-                    "Host: allowed.example:443\\r\\n"
-                    f"Proxy-Authorization: Basic {token}\\r\\n"
-                    "\\r\\n"
+                    "CONNECT allowed.example:443 HTTP/1.1\r\n"
+                    "Host: allowed.example:443\r\n"
+                    f"Proxy-Authorization: Basic {token}\r\n"
+                    "\r\n"
                 ).encode()
             )
             await writer.drain()
-            response = await asyncio.wait_for(reader.readuntil(b"\\r\\n\\r\\n"), 2)
+            response = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 2)
             assert response.startswith(b"HTTP/1.1 200 Connection Established")
 
             payload = b"synthetic-egress-tunnel-check"
