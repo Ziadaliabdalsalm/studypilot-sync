@@ -3,6 +3,7 @@
 All traffic stays on loopback and uses synthetic tools and credentials.
 """
 
+import asyncio
 import socket
 import threading
 import time
@@ -130,3 +131,14 @@ def test_tool_timeout_must_be_positive(sdk_mcp_endpoint):
     gateway = StreamableHTTPMCPGateway(endpoint, lambda: "synthetic-token")
     with pytest.raises(ValueError, match="timeout"):
         gateway.call_tool("inspect_page", {"url": "https://example.org"}, 0)
+
+
+def test_sync_gateway_requires_worker_thread_inside_async_application(sdk_mcp_endpoint):
+    endpoint, _, _ = sdk_mcp_endpoint
+    gateway = StreamableHTTPMCPGateway(endpoint, lambda: "synthetic-token")
+
+    async def invoke_from_event_loop():
+        with pytest.raises(RuntimeError, match="worker thread"):
+            gateway.list_tools()
+
+    asyncio.run(invoke_from_event_loop())
