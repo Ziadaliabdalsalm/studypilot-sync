@@ -33,7 +33,7 @@ def test_authenticated_connect_tunnels_to_synthetic_upstream(monkeypatch):
             return await original_open_connection(host, port, *args, **kwargs)
 
         async def synthetic_public_dns(_host):
-            return [(asyncio.socket.AF_INET, "93.184.216.34")]
+            return [(socket.AF_INET, "93.184.216.34")]
 
         monkeypatch.setattr(asyncio, "open_connection", synthetic_open_connection)
         monkeypatch.setattr(egress_proxy, "resolve_public", synthetic_public_dns)
