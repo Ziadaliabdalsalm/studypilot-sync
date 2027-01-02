@@ -172,6 +172,10 @@ def test_agent_brain_gateway_calls_actual_remote_mcp_server_and_browser_hub(full
 
     tools = gateway.list_tools()
     assert [tool.name for tool in tools] == ["inspect_page"]
+    inspect_schema = tools[0].input_schema
+    assert inspect_schema.get("type") == "object"
+    assert inspect_schema.get("required") == ["url"]
+    assert inspect_schema.get("properties", {}).get("url", {}).get("type") == "string"
 
     result = gateway.call_tool(
         "inspect_page",
