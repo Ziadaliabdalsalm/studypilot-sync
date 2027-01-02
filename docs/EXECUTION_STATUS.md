@@ -3,13 +3,13 @@
 Audit date: 2027-01-02
 Repository: `Ziadaliabdalsalm/studypilot-sync`
 Working branch: `test/hybrid-render-railway`
-Current branch HEAD: `5bd9d84771ce15793357172dbd8e8ff742e90e9c` (documentation-only commit after the latest tested code HEAD).\nLatest tested code HEAD: `7e3d93867eb1f7f7dc0ccbd7a6059ffb924fc682`
+Current branch HEAD: `9c04fc487ec1620112c9db945b33b646ef686a63` (documentation-only commits after the latest tested code HEAD).\nLatest tested code HEAD: `7e3d93867eb1f7f7dc0ccbd7a6059ffb924fc682`
 
 ## Executive status
 
 **CI scaffold improved; not fully integrated; not production-ready; not merged.**
 
-The current branch contains Agent Brain Phase A, Remote MCP / Browser Hub security work, synthetic integration tests, and CI workflows. Recent unit/security jobs passed. The latest Docker network-isolation job for the current HEAD is still running at the time of this audit. No claim of full end-to-end cloud connectivity is made.
+The current branch contains Agent Brain Phase A, Remote MCP / Browser Hub security work, synthetic integration tests, and CI workflows. The latest source-code CI runs passed on tested code HEAD `7e3d93867eb1f7f7dc0ccbd7a6059ffb924fc682`; subsequent commits changed documentation only. No claim of full end-to-end cloud connectivity is made.
 
 ## Branch and merge position
 
@@ -40,8 +40,8 @@ Because the feature branches are not yet integrated into `main`, the intended me
 - Run: [53279934357](https://github.com/Ziadaliabdalsalm/studypilot-sync/actions/runs/53279934357)
 - Commit: `7e3d93867eb1f7f7dc0ccbd7a6059ffb924fc682`
 - `security-tests`: **76 passed**, 1 warning.
-- `docker-network-isolation`: in progress at audit time.
-- The previous Browser Hub run [53279830389](https://github.com/Ziadaliabdalsalm/studypilot-sync/actions/runs/53279830389) completed its Docker checks successfully on the earlier commit `79fc0fea27438e653800e659b956cfd12ccf326e`; this does not replace the pending check on the latest HEAD.
+- `docker-network-isolation`: **success**.
+- Both Browser Hub CI jobs passed on the latest tested code HEAD.
 
 ## Changes made during this audit
 
@@ -78,15 +78,14 @@ These infrastructure observations are carried forward from the previous audit an
 
 ## Remaining work before merge readiness
 
-1. Complete the current HEAD's Docker network-isolation job and verify the full Browser Hub CI conclusion.
-2. Implement or explicitly scope out a production Agent Brain MCP client/gateway using the actual Streamable HTTP protocol and a controlled access-token source.
-3. Add a real local integration test using the actual Remote MCP ASGI application and actual Browser Hub auth route, while keeping external navigation synthetic and avoiding real student data.
-4. Exercise Egress Proxy in an end-to-end local integration test with synthetic DNS/network fixtures.
-5. Review retries and idempotency: do not automatically retry a tool call when the request may already have reached the server unless the operation is known to be safe.
-6. Review task-level authorization, rate limits, output-size limits, observability, and secret redaction before exposing Agent Brain publicly.
-7. Reconcile the hybrid Render/Railway topology, environment variable names, public ingress, TLS, and service authentication without creating or deploying resources.
-8. Review all changes and existing open PR dependencies; decide whether the next PR targets `feature/remote-mcp` or another branch.
-9. Run final CI on the exact reviewed HEAD and prepare a draft PR only after the integration gaps are resolved or clearly accepted.
+1. Implement or explicitly scope out a production Agent Brain MCP client/gateway using the actual Streamable HTTP protocol and a controlled access-token source.
+2. Add a real local integration test using the actual Remote MCP ASGI application and actual Browser Hub auth route, while keeping external navigation synthetic and avoiding real student data.
+3. Exercise Egress Proxy in an end-to-end local integration test with synthetic DNS/network fixtures.
+4. Review retries and idempotency: do not automatically retry a tool call when the request may already have reached the server unless the operation is known to be safe.
+5. Review task-level authorization, rate limits, output-size limits, observability, and secret redaction before exposing Agent Brain publicly.
+6. Reconcile the hybrid Render/Railway topology, environment variable names, public ingress, TLS, and service authentication without creating or deploying resources.
+7. Review all changes and existing open PR dependencies; decide whether the next PR targets `feature/remote-mcp` or another branch.
+8. Run final CI on the exact reviewed source HEAD and prepare a draft PR only after the integration gaps are resolved or clearly accepted.
 
 ## Actions and safety
 
