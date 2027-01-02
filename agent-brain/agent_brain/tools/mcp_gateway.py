@@ -90,23 +90,24 @@ class StreamableHTTPMCPGateway:
         headers = self._headers()
         http_timeout = httpx2.Timeout(request_timeout, read=request_timeout)
 
-        async with httpx2.AsyncClient(
-            headers=headers,
-            timeout=http_timeout,
-            follow_redirects=False,
-        ) as http_client:
-            async with streamable_http_client(
-                self.endpoint,
-                http_client=http_client,
-                max_sse_event_size=1_048_576,
-            ) as (read_stream, write_stream):
-                async with ClientSession(read_stream, write_stream) as session:
-                    await session.initialize()
-                    if operation == "list":
-                        return await session.list_tools()
-                    if operation == "call" and name is not None:
-                        return await session.call_tool(name, dict(arguments or {}))
-                    raise ValueError("unsupported MCP operation")
+        with anyio.fail_after(request_timeout):
+            async with httpx2.AsyncClient(
+                headers=headers,
+                timeout=http_timeout,
+                follow_redirects=False,
+            ) as http_client:
+                async with streamable_http_client(
+                    self.endpoint,
+                    http_client=http_client,
+                    max_sse_event_size=1_048_576,
+                ) as (read_stream, write_stream):
+                    async with ClientSession(read_stream, write_stream) as session:
+                        await session.initialize()
+                        if operation == "list":
+                            return await session.list_tools()
+                        if operation == "call" and name is not None:
+                            return await session.call_tool(name, dict(arguments or {}))
+                        raise ValueError("unsupported MCP operation")
 
     def _run(
         self,
@@ -117,14 +118,13 @@ class StreamableHTTPMCPGateway:
     ) -> Any:
         request_timeout = timeout or self.timeout_seconds
         try:
-            with anyio.fail_after(request_timeout):
-                return anyio.run(
-                    self._request,
-                    operation,
-                    name,
-                    arguments,
-                    request_timeout,
-                )
+            return anyio.run(
+                self._request,
+                operation,
+                name,
+                arguments,
+                request_timeout,
+            )
         except TimeoutError:
             raise TimeoutError("MCP request timed out") from None
         except (KeyboardInterrupt, SystemExit):
