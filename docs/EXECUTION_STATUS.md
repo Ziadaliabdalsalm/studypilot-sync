@@ -3,98 +3,94 @@
 Audit date: 2027-01-02
 Repository: `Ziadaliabdalsalm/studypilot-sync`
 Working branch: `test/hybrid-render-railway`
-Current branch HEAD: `9c04fc487ec1620112c9db945b33b646ef686a63` (documentation-only commits after the latest tested code HEAD).\nLatest tested code HEAD: `7e3d93867eb1f7f7dc0ccbd7a6059ffb924fc682`
+Current branch HEAD: `19077414f0e68950c13f4c13c9fe5460b504c0f8`
 
 ## Executive status
 
-**CI scaffold improved; not fully integrated; not production-ready; not merged.**
+**Agent Brain now has an official-SDK Streamable HTTP MCP client adapter with synthetic loopback integration coverage. The project is still not fully end-to-end integrated, not production-ready, and not merged.**
 
-The current branch contains Agent Brain Phase A, Remote MCP / Browser Hub security work, synthetic integration tests, and CI workflows. The latest source-code CI runs passed on tested code HEAD `7e3d93867eb1f7f7dc0ccbd7a6059ffb924fc682`; subsequent commits changed documentation only. No claim of full end-to-end cloud connectivity is made.
+The latest Agent Brain CI run completed successfully on the exact branch HEAD above:
+- Run: [53280533916](https://github.com/Ziadaliabdalsalm/studypilot-sync/actions/runs/53280533916)
+- Result: **60 passed** in 3.79 seconds.
+- Python: 3.12.
+- Dependencies installed successfully, including `mcp==2.3.0` and `httpx2==2.18.4`.
+
+## Changes in this execution pass
+
+1. Added `agent-brain/agent_brain/tools/mcp_gateway.py`.
+   - Uses the official MCP Python SDK `ClientSession` and Streamable HTTP transport.
+   - Preserves the current synchronous `ToolGateway` interface.
+   - Uses an injected token supplier; obtains a token for each operation and does not cache or log it.
+   - Requires HTTPS for non-loopback endpoints; plain HTTP is restricted to loopback.
+   - Applies operation timeouts and a 1 MiB transport event limit.
+   - Enforces the existing 12,000-character tool-result limit.
+   - Does not automatically retry tool calls.
+   - Rejects direct invocation from an active async event loop; async web applications must run the synchronous Orchestrator in a worker thread.
+2. Added `mcp==2.3.0` and `httpx2>=2.5,<3.0` to Agent Brain runtime requirements.
+3. Added `agent-brain/tests/test_mcp_gateway.py`.
+   - Starts a synthetic MCP SDK server on loopback.
+   - Exercises official Streamable HTTP initialize, tools/list, and tools/call.
+   - Verifies bearer header forwarding and that the token supplier is invoked for each operation.
+   - Covers endpoint validation, missing token behavior, timeout validation, and async event-loop misuse.
+4. Updated Agent Brain documentation to describe the adapter and its limits.
+
+## What the new tests prove — and do not prove
+
+The new integration test uses the official MCP SDK client and server over local HTTP. It proves protocol compatibility for this synthetic setup and verifies that the supplied bearer header is forwarded.
+
+It does **not** prove:
+- JWT signature, issuer, audience, or scope validation against the real Auth0 tenant.
+- Token acquisition, refresh, rotation, or expiry handling. Those remain the responsibility of the host application/token supplier and are not implemented here.
+- A live Agent Brain → deployed Remote MCP → Browser Hub → Playwright → Egress Proxy request.
+- Cross-provider connectivity between Render and Railway.
+- Any live Groq request or provider account eligibility.
+
+The legacy JSON-RPC transport and fake MCP fixtures under `agent-brain/tests` remain TEST_ONLY. They are not the production gateway.
+
+## Existing Browser Hub evidence
+
+The latest previously recorded Browser Hub CI evidence is:
+- Run: [53279934357](https://github.com/Ziadaliabdalsalm/studypilot-sync/actions/runs/53279934357)
+- Commit: `7e3d93867eb1f7f7dc0ccbd7a6059ffb924fc682`
+- `security-tests`: 76 passed, 1 warning.
+- `docker-network-isolation`: success.
+
+This Browser Hub run is not a live cloud connectivity test. No Browser Hub source change was made during the Agent Brain gateway implementation pass; nevertheless, the Browser Hub workflow was not rerun on the latest overall branch HEAD.
 
 ## Branch and merge position
 
-- `feature/remote-mcp` is the requested comparison base.
-- `test/hybrid-render-railway` is 55 commits ahead of `feature/remote-mcp` and 0 behind.
-- Repository default branch is `main`.
-- `feature/remote-mcp` is itself 90 commits ahead of `main` and 0 behind.
-- The working branch is 145 commits ahead of `main` and 0 behind.
-- Existing open PRs:
-  - PR #1: `feature/browser-hub` → `main`.
-  - PR #2: `feature/remote-mcp` → `feature/browser-hub`.
-- No PR has been created from `test/hybrid-render-railway`.
-- No merge has been performed.
+Latest GitHub comparisons:
+- `test/hybrid-render-railway` is **67 commits ahead** and 0 behind `feature/remote-mcp`.
+- `test/hybrid-render-railway` is **157 commits ahead** and 0 behind `main`.
 
-Because the feature branches are not yet integrated into `main`, the intended merge chain must be reviewed before opening a PR. Do not target `main` automatically.
+Existing open draft PR chain, last inspected:
+- PR #1: `feature/browser-hub` → `main`.
+- PR #2: `feature/remote-mcp` → `feature/browser-hub`.
 
-## Latest verified CI evidence
+The working branch has not been merged. No new PR has been opened. The existing PR chain and branch ancestry still require review before selecting a target for any future PR.
 
-### Agent Brain
-
-- Run: [53279891686](https://github.com/Ziadaliabdalsalm/studypilot-sync/actions/runs/53279891686)
-- Commit: `0646e864ac9f74d8e444f9513d3dc30a62e3bad6`
-- Result: **54 passed**.
-- Includes an Orchestrator test using a local synthetic HTTP MCP JSON-RPC server and Fake Provider.
-
-### Browser Hub
-
-- Run: [53279934357](https://github.com/Ziadaliabdalsalm/studypilot-sync/actions/runs/53279934357)
-- Commit: `7e3d93867eb1f7f7dc0ccbd7a6059ffb924fc682`
-- `security-tests`: **76 passed**, 1 warning.
-- `docker-network-isolation`: **success**.
-- Both Browser Hub CI jobs passed on the latest tested code HEAD.
-
-## Changes made during this audit
-
-1. Added `browser-hub/tests/test_auth0_http_integration.py`.
-   - Uses an ephemeral RSA key and local synthetic JWKS HTTP server.
-   - Exercises valid, expired, wrong-audience, missing-scope, and unavailable-JWKS cases.
-   - Sends an authenticated Streamable HTTP MCP initialize, tools/list, and tools/call flow.
-   - The tool call reaches a local synthetic Browser Hub HTTP server.
-   - Verifies the service bearer header and checks that a service key is not exposed in an error string.
-2. Added `agent-brain/tests/test_network_mcp_transport.py` coverage for the Orchestrator executing a planned tool call through a local HTTP JSON-RPC fake MCP gateway.
-3. Fixed Browser Hub API-key parsing in `browser-hub/app/main.py` to require an explicit Bearer authorization scheme (case-insensitive), rather than accepting the raw secret as the entire Authorization header.
-4. Added `browser-hub/tests/test_bearer_scheme.py` regression coverage for missing, malformed, non-Bearer, and wrong credentials.
-
-All new tests use synthetic credentials and loopback endpoints.
-
-## Important integration gaps
-
-- The Auth0 integration test uses a local synthetic JWKS endpoint, not a real Auth0 tenant.
-- The Remote MCP → Browser Hub HTTP call in the new integration test uses a synthetic Browser Hub server; it does not launch Playwright or traverse the real Egress Proxy.
-- Agent Brain's HTTP test uses a Fake MCP server. The HTTP transport in `agent-brain/tests` is explicitly TEST_ONLY.
-- `agent-brain/agent_brain/tools/gateway.py` currently defines the gateway protocol and FakeToolGateway; a production Streamable HTTP MCP client/gateway with bearer-token lifecycle is not implemented.
-- Therefore the real Agent Brain → Remote MCP → Browser Hub → Egress Proxy path is not yet proven or implemented as a production-connected path.
-- Groq Provider has contract tests only; no live provider request was made.
-- Browser Use `POST /v1/agent/run` remains deliberately disabled with HTTP 501. The enabled browser capability remains read-only inspection.
-
-## Infrastructure status and limits
+## Infrastructure status and safety
 
 The last recorded read-only infrastructure audit found:
-- Railway's three services were staged, not deployed; accepting the staged patch would create services and trigger deployments.
+- Railway services were staged, not deployed; accepting the staged patch would create services and trigger deployments.
 - Render had no StudyPilot services/projects in the inspected workspace.
 - Render and Railway do not share a private network by default; cross-provider traffic requires a separately designed and authenticated HTTPS route.
 
-These infrastructure observations are carried forward from the previous audit and were not re-queried during this code-only pass. No deployments, staged-change acceptance, paid resource creation, DNS changes, secret changes, or provider configuration changes were performed during this audit.
+These infrastructure observations were not re-queried during this code-only pass.
+
+No deployments, staged-change acceptance, paid resource creation, DNS changes, production secret changes, or live provider requests were performed. No real credentials or student data were used.
 
 ## Remaining work before merge readiness
 
-1. Implement or explicitly scope out a production Agent Brain MCP client/gateway using the actual Streamable HTTP protocol and a controlled access-token source.
-2. Add a real local integration test using the actual Remote MCP ASGI application and actual Browser Hub auth route, while keeping external navigation synthetic and avoiding real student data.
-3. Exercise Egress Proxy in an end-to-end local integration test with synthetic DNS/network fixtures.
-4. Review retries and idempotency: do not automatically retry a tool call when the request may already have reached the server unless the operation is known to be safe.
-5. Review task-level authorization, rate limits, output-size limits, observability, and secret redaction before exposing Agent Brain publicly.
+1. Define and implement the host application's approved short-lived Auth0 access-token supplier, including safe expiry/refresh behavior; do not store tokens in source control or logs.
+2. Integrate the synchronous Orchestrator in the actual service runtime using a worker thread, or plan a deliberate async Orchestrator migration before embedding it in an async event loop.
+3. Add a local integration test that uses the actual `browser-hub/mcp_server.py` Remote MCP ASGI app and actual Browser Hub auth route, with synthetic JWT/JWKS and synthetic downstream requests.
+4. Exercise the real Egress Proxy code path in a local end-to-end integration test with synthetic DNS/network fixtures.
+5. Review authorization boundaries, rate limits, task-level permissions, output-size limits, observability, and secret redaction.
 6. Reconcile the hybrid Render/Railway topology, environment variable names, public ingress, TLS, and service authentication without creating or deploying resources.
-7. Review all changes and existing open PR dependencies; decide whether the next PR targets `feature/remote-mcp` or another branch.
-8. Run final CI on the exact reviewed source HEAD and prepare a draft PR only after the integration gaps are resolved or clearly accepted.
-
-## Actions and safety
-
-- Work was confined to `test/hybrid-render-railway`.
-- No changes were made to `feature/remote-mcp` or `main`.
-- No PR was opened and no merge was performed.
-- No real API credentials or student data were used.
-- No cloud deployment, billing change, DNS change, or production secret change was performed.
+7. Rerun both Agent Brain and Browser Hub CI on the exact final reviewed source HEAD.
+8. Review the existing PR dependency chain and only then prepare a draft PR to the correct base branch.
 
 ## Recommendation
 
-Keep the branch as a CI-passing integration scaffold for now. Do not call it fully integrated or ready for production merge until the production MCP client/gateway gap and the remaining full-path integration tests are resolved, and the latest Docker job is green.
+Keep `test/hybrid-render-railway` as an integration candidate. The missing production MCP client implementation has been addressed at the protocol-adapter level, but token lifecycle, actual service wiring, full Browser Hub/Egress integration, and infrastructure connectivity remain open. Do not call the system production-ready or merge-ready yet.
