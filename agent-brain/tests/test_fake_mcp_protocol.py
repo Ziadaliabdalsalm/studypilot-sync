@@ -39,6 +39,7 @@ def test_agent_brain_executes_tools_call_over_jsonrpc_gateway():
 
     result = runner.run(TaskRequest("Inspect synthetic docs", "mcp-int-1"))
 
+    assert server.initialized is True
     assert result.status is TaskStatus.SUCCEEDED
     assert result.tool_results[0].content == "synthetic page body"
     assert server.calls == [("inspect_page", {"url": "https://example.org/docs"})]
