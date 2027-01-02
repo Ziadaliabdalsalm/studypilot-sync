@@ -113,7 +113,9 @@ def test_gateway_does_not_repeat_initialize_after_first_handshake():
 def test_jsonrpc_response_id_mismatch_is_rejected():
     class WrongIdTransport(InProcessMCPTransport):
         def request(self, method, params=None):
-            return {"jsonrpc": "2.0", "id": 999, "result": {}}
+            response = super().request(method, params)
+            response["id"] = 999
+            return response
 
     server, _ = make_gateway()
     gateway = FakeMCPProtocolGateway(WrongIdTransport(server))
