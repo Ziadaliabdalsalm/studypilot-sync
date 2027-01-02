@@ -32,7 +32,9 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: agent-brain/requirements.txt
-      - name: Install test dependency
-        run: python -m pip install -r requirements.txt
+      - name: Install Agent Brain and Remote MCP test dependencies
+        run: |
+          python -m pip install -r requirements.txt
+          python -m pip install -r ../browser-hub/requirements-mcp.txt
       - name: Run unit tests
         run: python -m pytest -q
