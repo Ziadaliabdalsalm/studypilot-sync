@@ -4,7 +4,7 @@ from agent_brain.orchestrator import Orchestrator
 from agent_brain.policy import Policy
 from agent_brain.provider.fake import FakeProvider
 from agent_brain.schemas import Plan, TaskRequest, TaskStatus, ToolCall, ToolResult
-from fake_mcp_protocol import (
+from .fake_mcp_protocol import (
     FakeMCPProtocolGateway, FakeMCPServer, InProcessMCPTransport, PROTOCOL_VERSION,
 )
 
