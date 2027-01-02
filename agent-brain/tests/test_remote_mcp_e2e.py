@@ -26,6 +26,10 @@ mcp_server = importlib.import_module("mcp_server")
 _ORIGINAL_AUTH0_JWT_VERIFIER = mcp_server.Auth0JWTVerifier
 
 from agent_brain.tools.mcp_gateway import StreamableHTTPMCPGateway
+from agent_brain.orchestrator import Orchestrator
+from agent_brain.policy import Policy
+from agent_brain.provider.fake import FakeProvider
+from agent_brain.schemas import Plan, TaskRequest, TaskStatus, ToolCall
 
 
 def _b64url_uint(value: int) -> str:
@@ -169,4 +173,31 @@ def test_agent_brain_gateway_calls_actual_remote_mcp_server_and_browser_hub(full
 
     assert result.success is True
     assert "Synthetic page through Browser Hub" in result.content
+    assert _BrowserHubHandler.seen_authorization == "Bearer synthetic-browser-hub-key"
+
+
+
+def test_orchestrator_runs_fake_provider_through_real_mcp_and_browser_hub(full_remote_mcp_flow):
+    endpoint, token = full_remote_mcp_flow
+    gateway = StreamableHTTPMCPGateway(endpoint, lambda: token, timeout_seconds=5)
+    provider = FakeProvider(
+        Plan((ToolCall("inspect_page", {"url": "https://example.org/synthetic"}),))
+    )
+    orchestrator = Orchestrator(
+        provider=provider,
+        gateway=gateway,
+        policy=Policy({"example.org"}),
+        task_timeout_seconds=10,
+        per_tool_timeout_seconds=5,
+    )
+
+    result = orchestrator.run(
+        TaskRequest("Inspect the synthetic example page", "full-e2e-success")
+    )
+
+    assert result.status is TaskStatus.SUCCEEDED
+    assert result.calls_made == 1
+    assert len(result.tool_results) == 1
+    assert result.tool_results[0].success is True
+    assert "Synthetic page through Browser Hub" in result.tool_results[0].content
     assert _BrowserHubHandler.seen_authorization == "Bearer synthetic-browser-hub-key"
