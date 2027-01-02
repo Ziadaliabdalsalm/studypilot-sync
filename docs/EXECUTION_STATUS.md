@@ -3,15 +3,15 @@
 Audit date: 2027-01-02
 Repository: `Ziadaliabdalsalm/studypilot-sync`
 Working branch: `test/hybrid-render-railway`
-Current branch HEAD: `19077414f0e68950c13f4c13c9fe5460b504c0f8`
+Current branch HEAD: `83ceee752affff4e06a60604132398c3d09964e9`
 
 ## Executive status
 
 **Agent Brain now has an official-SDK Streamable HTTP MCP client adapter with synthetic loopback integration coverage. The project is still not fully end-to-end integrated, not production-ready, and not merged.**
 
 The latest Agent Brain CI run completed successfully on the exact branch HEAD above:
-- Run: [53280533916](https://github.com/Ziadaliabdalsalm/studypilot-sync/actions/runs/53280533916)
-- Result: **60 passed** in 3.79 seconds.
+- Run: [53280686877](https://github.com/Ziadaliabdalsalm/studypilot-sync/actions/runs/53280686877)
+- Result: **62 passed** in 4.43 seconds.
 - Python: 3.12.
 - Dependencies installed successfully, including `mcp==2.3.0` and `httpx2==2.18.4`.
 
@@ -60,8 +60,8 @@ This Browser Hub run is not a live cloud connectivity test. No Browser Hub sourc
 ## Branch and merge position
 
 Latest GitHub comparisons:
-- `test/hybrid-render-railway` is **67 commits ahead** and 0 behind `feature/remote-mcp`.
-- `test/hybrid-render-railway` is **157 commits ahead** and 0 behind `main`.
+- `test/hybrid-render-railway` is **71 commits ahead** and 0 behind `feature/remote-mcp`.
+- `test/hybrid-render-railway` is **161 commits ahead** and 0 behind `main`.
 
 Existing open draft PR chain, last inspected:
 - PR #1: `feature/browser-hub` → `main`.
