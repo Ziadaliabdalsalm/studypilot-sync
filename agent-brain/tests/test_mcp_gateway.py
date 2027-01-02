@@ -133,9 +133,9 @@ def test_missing_token_fails_before_network_request():
 
 
 def test_tool_timeout_must_be_positive(sdk_mcp_endpoint):
-    endpoint, _, _ = sdk_mcp_endpoint
+    endpoint, _, _, _ = sdk_mcp_endpoint
     gateway = StreamableHTTPMCPGateway(endpoint, lambda: "synthetic-token")
-    with pytest.raises(ValueError, match="timeout"):
+    with pytest.raises(ValueError, match="timeout")
         gateway.call_tool("inspect_page", {"url": "https://example.org"}, 0)
 
 
