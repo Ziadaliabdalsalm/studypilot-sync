@@ -1,6 +1,7 @@
 name: Browser Hub CI
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - feature/browser-hub
