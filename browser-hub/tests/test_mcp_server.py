@@ -7,6 +7,34 @@ from mcp_server import (
 )
 
 
+def test_mcp_listen_port_prefers_platform_port(monkeypatch):
+    from mcp_server import _mcp_listen_port
+
+    monkeypatch.setenv("PORT", "10000")
+    monkeypatch.setenv("MCP_PORT", "3001")
+    assert _mcp_listen_port() == 10000
+
+
+def test_mcp_listen_port_falls_back_to_local_default(monkeypatch):
+    from mcp_server import _mcp_listen_port
+
+    monkeypatch.delenv("PORT", raising=False)
+    monkeypatch.delenv("MCP_PORT", raising=False)
+    assert _mcp_listen_port() == 3001
+
+
+def test_mcp_listen_port_rejects_invalid_values(monkeypatch):
+    import pytest
+    from mcp_server import _mcp_listen_port
+
+    monkeypatch.setenv("PORT", "not-a-port")
+    with pytest.raises(RuntimeError, match="integer"):
+        _mcp_listen_port()
+    monkeypatch.setenv("PORT", "70000")
+    with pytest.raises(RuntimeError, match="between 1 and 65535"):
+        _mcp_listen_port()
+
+
 def test_mcp_adapter_accepts_local_browser_hub(monkeypatch):
     monkeypatch.setenv("BROWSER_HUB_URL", "http://127.0.0.1:8000")
     monkeypatch.setenv("BROWSER_HUB_API_KEY", "local-test-secret")
