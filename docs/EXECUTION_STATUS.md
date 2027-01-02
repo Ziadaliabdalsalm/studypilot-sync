@@ -3,7 +3,7 @@
 Audit date: 2027-01-02
 Repository: `Ziadaliabdalsalm/studypilot-sync`
 Working branch: `test/hybrid-render-railway`
-Current branch HEAD: `83ceee752affff4e06a60604132398c3d09964e9`
+Latest verified Agent Brain source/test HEAD: `83ceee752affff4e06a60604132398c3d09964e9`. Subsequent commits update documentation only.
 
 ## Executive status
 
@@ -59,9 +59,11 @@ This Browser Hub run is not a live cloud connectivity test. No Browser Hub sourc
 
 ## Branch and merge position
 
-Latest GitHub comparisons:
-- `test/hybrid-render-railway` is **71 commits ahead** and 0 behind `feature/remote-mcp`.
-- `test/hybrid-render-railway` is **161 commits ahead** and 0 behind `main`.
+Latest GitHub comparisons, measured at source/test HEAD `83ceee752affff4e06a60604132398c3d09964e9`:
+- `test/hybrid-render-railway` was **71 commits ahead** and 0 behind `feature/remote-mcp`.
+- `test/hybrid-render-railway` was **161 commits ahead** and 0 behind `main`.
+
+Later documentation-only commits do not change the tested Agent Brain source.
 
 Existing open draft PR chain, last inspected:
 - PR #1: `feature/browser-hub` → `main`.
