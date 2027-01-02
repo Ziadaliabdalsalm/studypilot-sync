@@ -7,6 +7,7 @@ tokens are supplied by the hosting application and are never cached or logged.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import math
 from collections.abc import Callable, Mapping
@@ -117,6 +118,14 @@ class StreamableHTTPMCPGateway:
         timeout: float | None = None,
     ) -> Any:
         request_timeout = timeout or self.timeout_seconds
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            pass
+        else:
+            raise RuntimeError(
+                "synchronous MCP gateway must run outside an event loop; use a worker thread"
+            )
         try:
             return anyio.run(
                 self._request,
