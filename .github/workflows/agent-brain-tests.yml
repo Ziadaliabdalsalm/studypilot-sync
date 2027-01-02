@@ -1,6 +1,7 @@
 name: Agent Brain Phase A Tests
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - test/hybrid-render-railway
