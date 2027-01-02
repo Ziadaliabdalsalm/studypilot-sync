@@ -1,0 +1,38 @@
+name: Agent Brain Phase A Tests
+
+on:
+  push:
+    branches:
+      - test/hybrid-render-railway
+    paths:
+      - "agent-brain/**"
+      - ".github/workflows/agent-brain-tests.yml"
+  pull_request:
+    branches:
+      - test/hybrid-render-railway
+    paths:
+      - "agent-brain/**"
+      - ".github/workflows/agent-brain-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: agent-brain
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: agent-brain/requirements.txt
+      - name: Install test dependency
+        run: python -m pip install -r requirements.txt
+      - name: Run unit tests
+        run: python -m pytest -q
