@@ -7,7 +7,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from agent_brain.schemas import ToolResult
+from agent_brain.orchestrator import Orchestrator
+from agent_brain.policy import Policy
+from agent_brain.provider.fake import FakeProvider
+from agent_brain.schemas import Plan, TaskRequest, TaskStatus, ToolCall, ToolResult
 from .fake_mcp_protocol import FakeMCPProtocolGateway, FakeMCPServer
 from .network_mcp_transport import HTTPMCPTransport
 
@@ -88,6 +91,37 @@ def test_real_http_jsonrpc_handshake_list_and_tool_call(local_mcp_server):
     assert result.success is True
     assert result.content == "synthetic network response"
     assert server.server_port > 0
+    assert MCPHandler.protocol_server.initialized is True
+    assert MCPHandler.protocol_server.calls == [
+        ("inspect_page", {"url": "https://example.org/synthetic"})
+    ]
+
+
+def test_agent_brain_orchestrator_executes_over_local_http_mcp(local_mcp_server):
+    _, endpoint = local_mcp_server
+    transport = HTTPMCPTransport(endpoint, timeout=1.0)
+    gateway = FakeMCPProtocolGateway(transport)
+    provider = FakeProvider(Plan(
+        calls=(ToolCall(
+            name="inspect_page",
+            arguments={"url": "https://example.org/synthetic"},
+        ),),
+        rationale="synthetic integration plan",
+    ))
+    orchestrator = Orchestrator(
+        provider=provider,
+        gateway=gateway,
+        policy=Policy({"example.org"}),
+    )
+
+    result = orchestrator.run(TaskRequest(
+        task="Inspect the synthetic documentation page",
+        request_id="http-mcp-integration",
+    ))
+
+    assert result.status is TaskStatus.SUCCEEDED
+    assert result.calls_made == 1
+    assert result.tool_results[0].content == "synthetic network response"
     assert MCPHandler.protocol_server.initialized is True
     assert MCPHandler.protocol_server.calls == [
         ("inspect_page", {"url": "https://example.org/synthetic"})
